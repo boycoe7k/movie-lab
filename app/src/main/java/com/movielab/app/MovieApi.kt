@@ -65,7 +65,8 @@ object MovieApi {
                             year = value.optString("releaseDate").ifBlank { value.optString("year") },
                             rating = value.optString("imdbRatingValue").ifBlank { value.optString("score") },
                             detailPath = value.optString("detailPath").ifBlank { value.optString("path") },
-                            type = if (typeValue == 2) "Series" else "Movie"
+                            type = if (typeValue == 2) "Series" else "Movie",
+                            genres = genreValue(value)
                         ))
                     }
                     val keys = value.keys()
@@ -76,6 +77,18 @@ object MovieApi {
         }
         visit(root, 0)
         return found.values.toList()
+    }
+
+    private fun genreValue(value: JSONObject): String {
+        val raw = value.opt("genre") ?: value.opt("genres") ?: value.opt("category") ?: value.opt("tags")
+        return when (raw) {
+            is String -> raw
+            is JSONArray -> (0 until raw.length()).mapNotNull { i ->
+                val item = raw.opt(i)
+                when (item) { is String -> item; is JSONObject -> item.optString("name").ifBlank { item.optString("title") }; else -> null }
+            }.joinToString(", ")
+            else -> ""
+        }
     }
 
     private fun imageValue(value: Any?): String = when (value) {
