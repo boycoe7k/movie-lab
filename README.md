@@ -1,17 +1,8 @@
-# Movie Lab Android 1.2
+# Movie Lab Android 1.6
 
-Native Kotlin + Jetpack Compose app for Movie Lab.
+Navigation correction:
+- Restores the original five destinations: Home, Watchlist, Shorts, Downloads, Me.
+- Restores the original Movie Lab dark/emerald navigation colors and selected-state styling.
+- Changes only the dock presentation to the requested thick, rounded floating capsule with a soft shadow and more generous spacing.
 
-## v1.2 changes
-- Responsive poster cards and consistent poster cropping to prevent cards from being clipped in three-column grids.
-- Genre/category chips: Action, Horror, Anime, Cartoons, K-Drama, Comedy, Romance, Thriller and Sci-Fi.
-- Categories filter the genres available in the current home catalogue response. A category will show no results if the current response does not include matching genre metadata; dedicated genre discovery endpoints can be connected when their exact API contract is available.
-- Persistent on-device Watchlist, with add/remove controls on cards and title details.
-- Floating rounded bottom navigation.
-- Movie Lab adaptive launcher icon and legacy launcher assets.
-
-## Build
-Upload the contents of this folder to the `movie-lab-android` GitHub repository. The GitHub Actions workflow builds the debug APK and uploads it as an artifact.
-
-## Notes
-The app uses Movie Lab branding only. Backend provider branding is not displayed in the UI.
+The v1.5 theme selector and search bar remain unchanged.
