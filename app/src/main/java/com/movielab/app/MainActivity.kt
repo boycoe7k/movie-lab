@@ -219,24 +219,24 @@ fun MovieLabApp() {
 
 @Composable
 private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    // Keep Movie Lab's original five destinations and emerald/dark palette.
-    // Only the dock silhouette, thickness, elevation and spacing follow the reference.
+    val dockColor = if (appDarkMode) Color(0xFF25272C) else Color.White
+    val contentColor = if (appDarkMode) Color(0xFFE8E9EC) else Color(0xFF25262A)
+    val activeColor = if (appDarkMode) Color(0xFFFF7477) else Color(0xFFD84045)
     Row(
         modifier
             .fillMaxWidth()
-            .height(88.dp)
-            .shadow(18.dp, RoundedCornerShape(50.dp), clip = false)
+            .height(92.dp)
+            .shadow(20.dp, RoundedCornerShape(50.dp), clip = false)
             .clip(RoundedCornerShape(50.dp))
-            .background(Color(0xF226282D))
-            .padding(horizontal = 5.dp, vertical = 7.dp),
+            .background(dockColor)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         val entries = listOf(
             Triple("Home", Icons.Rounded.Home, 0),
-            Triple("Watchlist", Icons.Rounded.Bookmark, 1),
             Triple("Shorts", Icons.Rounded.PlayArrow, 2),
-            Triple("Downloads", Icons.Rounded.Download, 3),
+            Triple("My Files", Icons.Rounded.Download, 3),
             Triple("Me", Icons.Rounded.Person, 4)
         )
         entries.forEach { (label, icon, index) ->
@@ -245,24 +245,23 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(25.dp))
                     .clickable { onSelect(index) }
-                    .background(if (active) Color(0xFF174D3E) else Color.Transparent),
+                    .padding(horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     icon,
                     contentDescription = label,
-                    tint = if (active) Accent else Color(0xFFB8BAC1),
-                    modifier = Modifier.size(24.dp)
+                    tint = if (active) activeColor else contentColor,
+                    modifier = Modifier.size(27.dp)
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
                     label,
-                    color = if (active) Color.White else Color(0xFFB8BAC1),
-                    fontSize = 10.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (active) activeColor else contentColor,
+                    fontSize = 13.sp,
+                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1
                 )
             }
