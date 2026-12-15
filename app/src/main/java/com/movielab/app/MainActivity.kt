@@ -1,6 +1,7 @@
 package com.movielab.app
 
 import android.os.Bundle
+import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,8 +43,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -50,9 +55,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.json.JSONArray
+import java.io.IOException
+import java.net.UnknownHostException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 
 private var appDarkMode by mutableStateOf(true)
 private val Bg: Color get() = if (appDarkMode) Color(0xFF101114) else Color(0xFFF5F6F8)
@@ -73,6 +83,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MovieLabApp() {
     val context = LocalContext.current
+    val view = LocalView.current
+    SideEffect {
+        val activity = context as? Activity
+        activity?.window?.let { window ->
+            window.statusBarColor = Bg.toArgb()
+            window.navigationBarColor = Bg.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !appDarkMode
+            controller.isAppearanceLightNavigationBars = !appDarkMode
+        }
+    }
     val prefs = remember { context.getSharedPreferences("movie_lab", android.content.Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
@@ -97,6 +118,7 @@ fun MovieLabApp() {
     var loading by remember { mutableStateOf(true) }
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var showingCachedCatalogue by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Movie?>(null) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeCategory by remember { mutableStateOf("All") }
@@ -115,15 +137,61 @@ fun MovieLabApp() {
         persistWatchlist(next)
     }
     fun loadHome() {
-        selectedTab = 0; searching = false; query = ""; activeCategory = "All"; loading = true; error = ""
-        scope.launch { try { movies = MovieApi.home(); if (movies.isEmpty()) error = "No titles returned." }
-            catch (e: Exception) { error = e.message ?: "Couldn't load Movie Lab." } finally { loading = false } }
+        selectedTab = 0; searching = false; query = ""; activeCategory = "All"; error = ""
+        val cached = readMovieCache(prefs, "home_catalogue")
+        if (cached.isNotEmpty()) {
+            movies = cached
+            loading = false
+            showingCachedCatalogue = true
+        } else {
+            loading = true
+            showingCachedCatalogue = false
+        }
+        scope.launch {
+            try {
+                val fresh = MovieApi.home()
+                if (fresh.isNotEmpty()) {
+                    movies = fresh
+                    writeMovieCache(prefs, "home_catalogue", fresh)
+                    showingCachedCatalogue = false
+                    error = ""
+                } else if (movies.isEmpty()) {
+                    error = "No titles returned."
+                }
+            } catch (e: Exception) {
+                if (movies.isNotEmpty()) {
+                    showingCachedCatalogue = true
+                    error = ""
+                } else {
+                    error = friendlyNetworkError(e)
+                }
+            } finally {
+                loading = false
+            }
+        }
     }
     fun runSearch() {
         if (query.isBlank()) { loadHome(); return }
         selectedTab = 0; searching = true; loading = true; error = ""
-        scope.launch { try { movies = MovieApi.search(query); if (movies.isEmpty()) error = "No results found for ‘$query’." }
-            catch (e: Exception) { error = e.message ?: "Search failed. Check your connection." } finally { loading = false } }
+        val cacheKey = "search_" + query.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_")
+        val cached = readMovieCache(prefs, cacheKey)
+        movies = cached
+        showingCachedCatalogue = cached.isNotEmpty()
+        if (cached.isNotEmpty()) loading = false
+        scope.launch {
+            try {
+                val fresh = MovieApi.search(query)
+                if (fresh.isNotEmpty()) {
+                    movies = fresh
+                    writeMovieCache(prefs, cacheKey, fresh)
+                    showingCachedCatalogue = false
+                    error = ""
+                } else if (movies.isEmpty()) error = "No results found for ‘$query’."
+            } catch (e: Exception) {
+                if (movies.isNotEmpty()) { showingCachedCatalogue = true; error = "" }
+                else error = friendlyNetworkError(e)
+            } finally { loading = false }
+        }
     }
     LaunchedEffect(Unit) { loadHome() }
 
@@ -133,76 +201,119 @@ fun MovieLabApp() {
         background = Bg, surface = Panel, primary = Color(0xFF07885F), onBackground = AppText, onSurface = AppText
     )) {
         Box(Modifier.fillMaxSize().background(Bg)) {
-            Column(Modifier.fillMaxSize().padding(bottom = 122.dp)) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Accent, Color(0xFF087A61)))), contentAlignment = Alignment.Center) {
-                        Text("M", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                    }
-                    Spacer(Modifier.width(12.dp))
+            Column(
+                Modifier.fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(bottom = 102.dp)
+            ) {
+                // The search/header belongs to Home only; other tabs get their own page layouts.
+                if (selectedTab == 0) {
                     Row(
-                        Modifier.weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (appDarkMode) Color(0xFF25282E) else AppText)
-                            .then(Modifier)
-                            .padding(start = 14.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Search, null, tint = Accent, modifier = Modifier.size(22.dp))
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Brush.linearGradient(listOf(Accent, Color(0xFF087A61))), RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center
+                        ) { Text("M", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black) }
                         Spacer(Modifier.width(10.dp))
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.weight(1f).padding(vertical = 13.dp),
-                            singleLine = true,
-                            textStyle = TextStyle(color = AppText, fontSize = 14.sp),
-                            decorationBox = { inner ->
-                                Box {
-                                    if (query.isEmpty()) Text("Find movies, anime & series...", color = Muted, fontSize = 13.sp)
-                                    inner()
+                        Row(
+                            Modifier.weight(1f).height(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Panel)
+                                .padding(start = 12.dp, end = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Search, null, tint = Accent, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                textStyle = TextStyle(color = AppText, fontSize = 13.sp),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (query.isEmpty()) Text("Find movies, anime & series...", color = Muted, fontSize = 12.sp)
+                                        inner()
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { runSearch() })
+                            )
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = ""; if (searching) loadHome() }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Rounded.Close, "Clear search", tint = Muted, modifier = Modifier.size(17.dp))
                                 }
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { runSearch() })
-                        )
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = ""; if (searching) loadHome() }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Rounded.Close, "Clear search", tint = Muted, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { if (query.isNotBlank()) runSearch() else activeCategory = "All" },
+                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
+                            ) {
+                                Icon(Icons.Rounded.Tune, "Search", tint = Color(0xFF063B2B), modifier = Modifier.size(18.dp))
                             }
                         }
-                        IconButton(
-                            onClick = { if (query.isNotBlank()) runSearch() else selectedTab = 4 },
-                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(13.dp))
-                                .background(Accent)
+                    }
+                    if (!searching) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Tune, "Search and filters", tint = Color(0xFF063B2B), modifier = Modifier.size(19.dp))
+                            listOf("● LIVE", "Trending", "Movies", "TV").forEachIndexed { i, label ->
+                                Text(
+                                    label,
+                                    color = if (i == 1) AppText else if (i == 0) Accent else Muted,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (i == 1) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(end = 23.dp).clickable {
+                                        activeCategory = when (i) { 2 -> "Movies"; 3 -> "TV"; else -> "All" }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
-                if (selectedTab == 0 && !searching) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf("● LIVE", "Trending", "Movies", "TV").forEachIndexed { i, label ->
-                            Text(label, color = if (i == 1) AppText else if (i == 0) Accent else Muted, fontSize = 14.sp,
-                                fontWeight = if (i == 1) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(end = 23.dp).clickable { if (i == 2) activeCategory = "Movies"; if (i == 3) activeCategory = "TV" })
+
+                // Each destination owns its content. Home loading/errors cannot cover other tabs.
+                when (selectedTab) {
+                    0 -> when {
+                        loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Accent)
+                        }
+                        error.isNotEmpty() -> OfflineState(
+                            title = if (error == "Network Not Available") "Network Not Available" else error,
+                            message = if (error == "Network Not Available") "Check your internet connection and try again." else "Please try again in a moment.",
+                            onRetry = { if (searching) runSearch() else loadHome() }
+                        )
+                        searching -> Column {
+                            if (showingCachedCatalogue) OfflineCacheNotice()
+                            SearchResults(movies, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
+                        }
+                        else -> Column {
+                            if (showingCachedCatalogue) OfflineCacheNotice()
+                            HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                     }
-                }
-                when {
-                    loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Accent) }
-                    error.isNotEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(error, color = Muted); Spacer(Modifier.height(14.dp)); Text("TRY AGAIN", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { if (searching) runSearch() else loadHome() }) }
-                    }
-                    selectedTab == 1 -> WatchlistScreen(watchlist, onSelect = { selected = it }, onRemove = { toggleSaved(it) })
-                    selectedTab == 0 && searching -> SearchResults(movies, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
-                    selectedTab == 0 -> HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
-                    selectedTab == 2 -> EmptyTab("Shorts", "Your short-form picks will appear here.")
-                    selectedTab == 3 -> WatchlistScreen(watchlist, onSelect = { selected = it }, onRemove = { toggleSaved(it) })
-                    else -> SettingsScreen(themeMode = themeMode, onThemeChange = { mode -> themeMode = mode; prefs.edit().putString("theme_mode", mode).apply(); appDarkMode = when (mode) { "dark" -> true; "light" -> false; else -> systemDark } })
+                    1 -> WatchlistScreen(watchlist, onSelect = { selected = it }, onRemove = { toggleSaved(it) })
+                    2 -> ShortsScreen()
+                    3 -> DownloadsScreen()
+                    else -> SettingsScreen(themeMode = themeMode, onThemeChange = { mode ->
+                        themeMode = mode
+                        prefs.edit().putString("theme_mode", mode).apply()
+                        appDarkMode = when (mode) { "dark" -> true; "light" -> false; else -> systemDark }
+                    })
                 }
             }
-            FloatingBottomNav(selectedTab, onSelect = { tab ->
-                selectedTab = tab
-                if (tab == 0 && searching) loadHome()
-            }, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 9.dp))
+            FloatingBottomNav(
+                selectedTab,
+                onSelect = { tab ->
+                    selectedTab = tab
+                    if (tab == 0 && searching) loadHome()
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 7.dp)
+            )
         }
         selected?.let { movie ->
             MovieDetailsScreen(
@@ -219,24 +330,24 @@ fun MovieLabApp() {
 
 @Composable
 private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val dockColor = if (appDarkMode) Color(0xFF25272C) else Color.White
-    val contentColor = if (appDarkMode) Color(0xFFE8E9EC) else Color(0xFF25262A)
-    val activeColor = if (appDarkMode) Color(0xFFFF7477) else Color(0xFFD84045)
+    // Keep Movie Lab's original five destinations and emerald/dark palette.
+    // Only the dock silhouette, thickness, elevation and spacing follow the reference.
     Row(
         modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .shadow(20.dp, RoundedCornerShape(50.dp), clip = false)
+            .height(88.dp)
+            .shadow(18.dp, RoundedCornerShape(50.dp), clip = false)
             .clip(RoundedCornerShape(50.dp))
-            .background(dockColor)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(Panel)
+            .padding(horizontal = 5.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
         val entries = listOf(
             Triple("Home", Icons.Rounded.Home, 0),
+            Triple("Watchlist", Icons.Rounded.Bookmark, 1),
             Triple("Shorts", Icons.Rounded.PlayArrow, 2),
-            Triple("My Files", Icons.Rounded.Download, 3),
+            Triple("Downloads", Icons.Rounded.Download, 3),
             Triple("Me", Icons.Rounded.Person, 4)
         )
         entries.forEach { (label, icon, index) ->
@@ -245,23 +356,24 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .clip(RoundedCornerShape(25.dp))
                     .clickable { onSelect(index) }
-                    .padding(horizontal = 4.dp),
+                    .background(if (active) (if (appDarkMode) Color(0xFF174D3E) else Color(0xFFD8F5EA)) else Color.Transparent),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     icon,
                     contentDescription = label,
-                    tint = if (active) activeColor else contentColor,
-                    modifier = Modifier.size(27.dp)
+                    tint = if (active) (if (appDarkMode) Accent else Color(0xFF087A61)) else Muted,
+                    modifier = Modifier.size(24.dp)
                 )
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     label,
-                    color = if (active) activeColor else contentColor,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    color = if (active) AppText else Muted,
+                    fontSize = 10.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1
                 )
             }
@@ -376,6 +488,124 @@ private fun WatchlistScreen(items: List<Movie>, onSelect: (Movie) -> Unit, onRem
             } }
         }
     }
+}
+
+@Composable
+private fun ShortsScreen() {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 24.dp)) {
+        Text("Shorts", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(6.dp))
+        Text("Quick picks and short-form discoveries.", color = Muted, fontSize = 13.sp)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(54.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Shorts are coming soon", color = AppText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("There aren't any short videos to show yet.", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadsScreen() {
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 24.dp)) {
+        Text("Downloads", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(6.dp))
+        Text("Your downloaded files will be kept here.", color = Muted, fontSize = 13.sp)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Download, null, tint = Accent, modifier = Modifier.size(52.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("No downloads yet", color = AppText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text("Files you download in Movie Lab will appear here.", color = Muted, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineState(title: String, message: String, onRetry: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Rounded.WifiOff, contentDescription = "Offline", tint = Muted, modifier = Modifier.size(58.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(title, color = AppText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(7.dp))
+            Text(message, color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(18.dp))
+            Button(onClick = onRetry, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF063B2B))) {
+                Text("Try again", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+private fun writeMovieCache(
+    prefs: android.content.SharedPreferences,
+    key: String,
+    movies: List<Movie>
+) {
+    val array = JSONArray()
+    movies.forEach { movie ->
+        array.put(org.json.JSONObject().apply {
+            put("id", movie.id)
+            put("title", movie.title)
+            put("poster", movie.poster)
+            put("year", movie.year)
+            put("rating", movie.rating)
+            put("detailPath", movie.detailPath)
+            put("type", movie.type)
+            put("genres", movie.genres)
+        })
+    }
+    prefs.edit().putString(key, array.toString()).apply()
+}
+
+private fun readMovieCache(
+    prefs: android.content.SharedPreferences,
+    key: String
+): List<Movie> = runCatching {
+    val array = JSONArray(prefs.getString(key, "[]") ?: "[]")
+    (0 until array.length()).mapNotNull { index ->
+        val item = array.optJSONObject(index) ?: return@mapNotNull null
+        Movie(
+            id = item.optString("id"),
+            title = item.optString("title"),
+            poster = item.optString("poster"),
+            year = item.optString("year"),
+            rating = item.optString("rating"),
+            detailPath = item.optString("detailPath"),
+            type = item.optString("type", "Movie"),
+            genres = item.optString("genres")
+        )
+    }.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+}.getOrDefault(emptyList())
+
+@Composable
+private fun OfflineCacheNotice() {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(Panel)
+            .padding(horizontal = 11.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.CloudOff, contentDescription = "Offline cached content", tint = Accent, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Offline mode • Showing saved movies and posters", color = Muted, fontSize = 11.sp)
+    }
+}
+
+private fun friendlyNetworkError(error: Throwable): String {
+    var cause: Throwable? = error
+    while (cause != null) {
+        if (cause is UnknownHostException || cause is ConnectException || cause is SocketTimeoutException || cause is IOException) {
+            return "Network Not Available"
+        }
+        cause = cause.cause
+    }
+    return "Something Went Wrong"
 }
 
 @Composable
