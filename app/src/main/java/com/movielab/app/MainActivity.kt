@@ -26,6 +26,9 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -60,6 +64,8 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.io.IOException
+import java.io.File
+import android.os.StatFs
 import java.net.UnknownHostException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -70,7 +76,12 @@ private val Panel: Color get() = if (appDarkMode) Color(0xFF202126) else Color(0
 private val Accent = Color(0xFF25D69A)
 private val Muted: Color get() = if (appDarkMode) Color(0xFF9B9DA5) else Color(0xFF68707B)
 private val AppText: Color get() = if (appDarkMode) Color(0xFFF7F8FA) else Color(0xFF17191D)
-private val categories = listOf("All", "Action", "Horror", "Anime", "Cartoons", "K-Drama", "Comedy", "Romance", "Thriller", "Sci-Fi")
+private val categories = listOf(
+    "All", "Movies", "TV", "Action", "Horror", "Anime", "Classic Anime",
+    "Cartoons", "K-Drama", "C-Drama", "SA Drama", "Romance", "Comedy",
+    "Thriller", "Sci-Fi", "Documentary", "Short Drama", "Black Shows",
+    "Christmas Movies", "New Releases", "Trending"
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -212,11 +223,12 @@ fun MovieLabApp() {
                         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
-                                .background(Brush.linearGradient(listOf(Accent, Color(0xFF087A61))), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) { Text("M", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black) }
+                        Image(
+                            painter = painterResource(R.drawable.movie_lab_mark),
+                            contentDescription = "Movie Lab",
+                            modifier = Modifier.size(42.dp),
+                            contentScale = ContentScale.Fit
+                        )
                         Spacer(Modifier.width(10.dp))
                         Row(
                             Modifier.weight(1f).height(44.dp)
@@ -287,11 +299,9 @@ fun MovieLabApp() {
                             onRetry = { if (searching) runSearch() else loadHome() }
                         )
                         searching -> Column {
-                            if (showingCachedCatalogue) OfflineCacheNotice()
                             SearchResults(movies, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                         else -> Column {
-                            if (showingCachedCatalogue) OfflineCacheNotice()
                             HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                     }
@@ -356,12 +366,7 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(28.dp))
-                    .clickable { onSelect(index) }
-                    .background(
-                        if (active) {
-                            if (appDarkMode) Color(0xFF174D3E) else Color(0xFFD8F5EA)
-                        } else Color.Transparent
-                    ),
+                    .clickable { onSelect(index) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -376,7 +381,7 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
                 Spacer(Modifier.height(2.dp))
                 Text(
                     label,
-                    color = if (active) AppText else Muted,
+                    color = Muted,
                     fontSize = 9.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1
@@ -387,30 +392,101 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
 }
 
 @Composable
-private fun HomeFeed(movies: List<Movie>, category: String, onCategory: (String) -> Unit, onSelect: (Movie) -> Unit, watchlist: List<Movie>, onSave: (Movie) -> Unit) {
+private fun HomeFeed(
+    movies: List<Movie>,
+    category: String,
+    onCategory: (String) -> Unit,
+    onSelect: (Movie) -> Unit,
+    watchlist: List<Movie>,
+    onSave: (Movie) -> Unit
+) {
     val filtered = when (category) {
         "Movies" -> movies.filter { it.type.equals("Movie", true) }
         "TV" -> movies.filter { it.type.contains("series", true) || it.type.contains("tv", true) }
-        "All" -> movies
-        else -> movies.filter { it.genres.contains(category, true) || (category == "Anime" && it.title.contains("anime", true)) || (category == "K-Drama" && (it.genres.contains("Korean", true) || it.genres.contains("K-Drama", true))) }
+        "All", "Trending" -> movies
+        "New Releases" -> movies.sortedByDescending { it.year }.take(18)
+        else -> movies.filter { movie ->
+            val text = "${movie.title} ${movie.genres} ${movie.type}".lowercase()
+            when (category) {
+                "Anime", "Classic Anime", "Seasonal Anime" -> text.contains("anime") || text.contains("animation")
+                "Cartoons", "Global Hits" -> text.contains("cartoon") || text.contains("animation") || text.contains("family")
+                "K-Drama" -> text.contains("korean") || text.contains("k-drama") || text.contains("korea")
+                "C-Drama" -> text.contains("chinese") || text.contains("c-drama") || text.contains("china")
+                "SA Drama" -> text.contains("south african") || text.contains("sa drama") || text.contains("african")
+                "Black Shows" -> text.contains("black") || text.contains("african american")
+                "Christmas Movies" -> text.contains("christmas") || text.contains("holiday")
+                "Short Drama" -> text.contains("short drama") || text.contains("mini drama")
+                else -> text.contains(category.lowercase())
+            }
+        }
     }
     val series = filtered.filter { it.type.contains("series", true) || it.type.contains("tv", true) }
     val films = filtered.filterNot { it in series }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-        if (category == "All") item { movies.firstOrNull()?.let { HeroBanner(it, onSelect) } }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(17.dp)
+    ) {
+        if (category == "All") {
+            item { movies.firstOrNull()?.let { HeroBanner(it, onSelect) } }
+        }
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categories) { item ->
                     val active = item == category
-                    Text(item, color = if (active) Color(0xFF062E22) else Color(0xFFE5E5E7), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(CircleShape).background(if (active) Accent else Panel).clickable { onCategory(item) }.padding(horizontal = 14.dp, vertical = 9.dp))
+                    Text(
+                        item,
+                        color = if (active) Color(0xFF062E22) else AppText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(CircleShape)
+                            .background(if (active) Accent else Panel)
+                            .clickable { onCategory(item) }
+                            .padding(horizontal = 14.dp, vertical = 9.dp)
+                    )
                 }
             }
         }
-        if (category == "All") item { MovieSection("Trending Now", movies.take(12), onSelect, watchlist, onSave, landscape = true) }
-        if (series.isNotEmpty()) item { MovieSection(if (category == "All") "Popular Series" else category, series.take(18), onSelect, watchlist, onSave) }
-        if (films.isNotEmpty()) item { MovieSection(if (category == "All") "Popular Movies" else if (series.isEmpty()) category else "More ${category}", films.take(18), onSelect, watchlist, onSave) }
-        if (filtered.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(35.dp), contentAlignment = Alignment.Center) { Text("No ${category} titles in the current catalogue yet.", color = Muted) } }
+
+        if (category == "All") {
+            item { MovieSection("Trending Now", movies.take(14), onSelect, watchlist, onSave, landscape = true) }
+            item { MovieSection("Popular Series", series.take(18), onSelect, watchlist, onSave) }
+            item { MovieSection("Popular Movies", films.take(18), onSelect, watchlist, onSave) }
+
+            val shelves = listOf(
+                "Christmas Movies" to listOf("christmas", "holiday"),
+                "SA Drama" to listOf("south african", "sa drama", "african"),
+                "K-Drama" to listOf("korean", "k-drama", "korea"),
+                "C-Drama" to listOf("chinese", "c-drama", "china"),
+                "Action Movies" to listOf("action"),
+                "New Releases 2026" to listOf("2026"),
+                "Horror Movies" to listOf("horror"),
+                "Romance" to listOf("romance"),
+                "Classic Anime" to listOf("anime", "animation"),
+                "Global Hits" to listOf("family", "animation", "adventure"),
+                "Trending Short Drama" to listOf("short drama", "mini drama"),
+                "Must-watch Black Shows" to listOf("black", "african american"),
+                "Cartoons" to listOf("cartoon", "animation")
+            )
+            shelves.forEach { (title, tokens) ->
+                val shelfItems = movies.filter { movie ->
+                    val text = "${movie.title} ${movie.genres} ${movie.type}".lowercase()
+                    tokens.any { text.contains(it) }
+                }.distinctBy { it.id }.take(18)
+                if (shelfItems.isNotEmpty()) {
+                    item { MovieSection(title, shelfItems, onSelect, watchlist, onSave) }
+                }
+            }
+        } else {
+            if (series.isNotEmpty()) item { MovieSection(if (category == "All") "Popular Series" else category, series.take(24), onSelect, watchlist, onSave) }
+            if (films.isNotEmpty()) item { MovieSection(if (series.isEmpty()) category else "More $category", films.take(24), onSelect, watchlist, onSave) }
+            if (filtered.isEmpty()) item {
+                Box(Modifier.fillMaxWidth().padding(35.dp), contentAlignment = Alignment.Center) {
+                    Text("No $category titles in the current catalogue yet.", color = Muted)
+                }
+            }
+        }
     }
 }
 
@@ -514,17 +590,159 @@ private fun ShortsScreen() {
 
 @Composable
 private fun DownloadsScreen() {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 24.dp)) {
-        Text("Downloads", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(6.dp))
-        Text("Your downloaded files will be kept here.", color = Muted, fontSize = 13.sp)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Download, null, tint = Accent, modifier = Modifier.size(52.dp))
-                Spacer(Modifier.height(10.dp))
-                Text("No downloads yet", color = AppText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("Files you download in Movie Lab will appear here.", color = Muted, fontSize = 12.sp)
+    val context = LocalContext.current
+    var selectedSection by remember { mutableStateOf("MovieBox") }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val appFiles = remember(refreshKey) {
+        val roots = listOfNotNull(
+            context.getExternalFilesDir("Movies"),
+            context.getExternalFilesDir("downloads"),
+            context.getExternalFilesDir(null)?.resolve("Movies")
+        )
+        roots.flatMap { dir -> dir.listFiles()?.filter { it.isFile } ?: emptyList() }
+            .distinctBy { it.absolutePath }
+            .sortedByDescending { it.lastModified() }
+    }
+    val storage = remember(refreshKey) {
+        runCatching {
+            val path = context.getExternalFilesDir(null)?.absolutePath ?: context.filesDir.absolutePath
+            val stat = StatFs(path)
+            val free = stat.availableBytes
+            val total = stat.totalBytes
+            Pair(free, total)
+        }.getOrDefault(Pair(0L, 0L))
+    }
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "0 B"
+        val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+        return if (gb >= 1.0) String.format(java.util.Locale.US, "%.1f GB", gb)
+        else String.format(java.util.Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Downloads", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.weight(1f))
+            Surface(
+                color = Panel, shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.clickable { refreshKey++ }
+            ) {
+                Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Download, null, tint = Accent, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Transfer", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
+        }
+        HorizontalDivider(color = Muted.copy(alpha = 0.18f))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 18.dp, bottom = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Downloaded", color = AppText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("${formatBytes(storage.first)} available", color = Muted, fontSize = 12.sp)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            listOf("MovieBox", "Local files ${appFiles.size}", "Received").forEach { label ->
+                val key = when {
+                    label.startsWith("Local files") -> "Local files"
+                    else -> label
+                }
+                val active = selectedSection == key
+                Text(
+                    label,
+                    color = if (active) Color(0xFF17191D) else AppText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(CircleShape)
+                        .background(if (active) Color.White else Panel)
+                        .clickable { selectedSection = key }
+                        .padding(horizontal = 15.dp, vertical = 9.dp)
+                )
+            }
+        }
+
+        when (selectedSection) {
+            "Local files" -> {
+                if (appFiles.isEmpty()) {
+                    DownloadsEmptyState(
+                        title = "No local files yet",
+                        message = "Videos saved inside Movie Lab will appear here.",
+                        button = "Refresh",
+                        onAction = { refreshKey++ }
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 17.dp, vertical = 15.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(appFiles) { file ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                                    .background(Panel).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Bg), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(23.dp))
+                                }
+                                Spacer(Modifier.width(11.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(file.name, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(formatBytes(file.length()), color = Muted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            "Received" -> DownloadsEmptyState(
+                title = "Nothing received yet",
+                message = "Files shared with Movie Lab will appear here.",
+                button = "Refresh",
+                onAction = { refreshKey++ }
+            )
+            else -> DownloadsEmptyState(
+                title = "Your downloads will show up here",
+                message = "Movie Lab downloads will be listed here when available.",
+                button = "Find more free sources",
+                onAction = { selectedSection = "Local files" }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadsEmptyState(
+    title: String,
+    message: String,
+    button: String,
+    onAction: () -> Unit
+) {
+    Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(112.dp).clip(RoundedCornerShape(28.dp))
+                    .background(Brush.radialGradient(listOf(Color(0xFF343944), Bg))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Download, null, tint = Color(0xFF6E7583), modifier = Modifier.size(52.dp))
+            }
+            Spacer(Modifier.height(28.dp))
+            Text(title, color = Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(18.dp))
+            TextButton(onClick = onAction, colors = ButtonDefaults.textButtonColors(containerColor = Panel, contentColor = AppText)) {
+                Text(button, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(7.dp))
+            Text(message, color = Muted, fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -587,20 +805,6 @@ private fun readMovieCache(
     }.filter { it.id.isNotBlank() && it.title.isNotBlank() }
 }.getOrDefault(emptyList())
 
-@Composable
-private fun OfflineCacheNotice() {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Panel)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Rounded.CloudOff, contentDescription = "Offline cached content", tint = Accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Offline mode • Showing saved movies and posters", color = Muted, fontSize = 11.sp)
-    }
-}
 
 private fun friendlyNetworkError(error: Throwable): String {
     var cause: Throwable? = error
@@ -679,118 +883,270 @@ private fun MovieDetailsScreen(
     onSave: () -> Unit,
     onSelect: (Movie) -> Unit
 ) {
+    val context = LocalContext.current
+    var details by remember(movie.id, movie.detailPath) { mutableStateOf<MovieDetails?>(null) }
+    var loadingDetails by remember(movie.id, movie.detailPath) { mutableStateOf(true) }
+    var detailError by remember(movie.id, movie.detailPath) { mutableStateOf(false) }
+    var selectedDub by remember(movie.id) { mutableStateOf("Original Audio") }
+    var selectedSeason by remember(movie.id) { mutableIntStateOf(1) }
+
+    LaunchedEffect(movie.id, movie.detailPath) {
+        loadingDetails = true
+        detailError = false
+        try {
+            details = MovieApi.details(movie)
+            selectedSeason = details?.seasons?.firstOrNull()?.number ?: 1
+        } catch (_: Exception) {
+            detailError = true
+        } finally {
+            loadingDetails = false
+        }
+    }
+
+    val info = details
+    val title = info?.title?.ifBlank { movie.title } ?: movie.title
+    val seasons = info?.seasons.orEmpty()
+    val activeSeason = seasons.firstOrNull { it.number == selectedSeason }
+    val episodeCount = activeSeason?.episodeCount ?: 0
+
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Bg)) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 34.dp)
+                contentPadding = PaddingValues(bottom = 32.dp)
             ) {
                 item {
-                    Box(Modifier.fillMaxWidth().height(390.dp)) {
-                        if (movie.poster.isNotBlank()) {
+                    Box(Modifier.fillMaxWidth().height(365.dp)) {
+                        val heroImage = info?.backdrop?.ifBlank { movie.poster } ?: movie.poster
+                        if (heroImage.isNotBlank()) {
                             AsyncImage(
-                                model = movie.poster,
-                                contentDescription = movie.title,
+                                model = heroImage,
+                                contentDescription = title,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF153F35), Panel))))
+                            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF173E35), Panel))))
                         }
                         Box(Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(
-                                0f to Color(0x66000000),
-                                0.45f to Color(0x22000000),
-                                1f to Bg
-                            )
+                            Brush.verticalGradient(0f to Color(0x44000000), 0.38f to Color(0x33000000), 1f to Bg)
                         ))
                         IconButton(
                             onClick = onBack,
-                            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 18.dp)
-                                .size(42.dp).clip(CircleShape).background(Color(0x99000000))
-                        ) { Icon(Icons.Rounded.ArrowBack, "Back", tint = AppText) }
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 22.dp, vertical = 20.dp)) {
-                            Text("MOVIE LAB • TITLE DETAILS", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
-                            Spacer(Modifier.height(7.dp))
-                            Text(movie.title, color = AppText, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 35.sp)
-                            Spacer(Modifier.height(10.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DetailTag(movie.type.uppercase())
-                                if (movie.year.isNotBlank()) DetailTag(movie.year)
-                                if (movie.rating.isNotBlank()) DetailTag("★ ${movie.rating}")
+                            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()
+                                .padding(start = 12.dp, top = 6.dp).size(42.dp)
+                                .clip(CircleShape).background(Color(0xAA111318))
+                        ) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
+
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 17.dp)) {
+                            Text(
+                                if (movie.type.contains("series", true) || movie.type.contains("tv", true)) "SERIES" else "MOVIE",
+                                color = Accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp
+                            )
+                            Text(title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 33.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                (info?.rating ?: movie.rating).takeIf { it.isNotBlank() }?.let { DetailTag("★ $it") }
+                                (info?.year ?: movie.year).takeIf { it.isNotBlank() }?.let { DetailTag(it) }
+                                DetailTag(movie.type)
+                                (info?.genres ?: movie.genres).split(",", "/", "|").firstOrNull { it.isNotBlank() }?.let { DetailTag(it.trim()) }
+                            }
+                            if (loadingDetails) {
+                                Spacer(Modifier.height(8.dp))
+                                LinearProgressIndicator(Modifier.fillMaxWidth(0.45f), color = Accent)
                             }
                         }
                     }
                 }
+
                 item {
-                    Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 15.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Button(
                                 onClick = onSave,
-                                modifier = Modifier.weight(1f).height(50.dp),
-                                shape = RoundedCornerShape(15.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = if (saved) Color(0xFF30343A) else Accent, contentColor = if (saved) AppText else Color(0xFF062E22))
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(24.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color(0xFF052D22))
                             ) {
-                                Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null)
-                                Spacer(Modifier.width(7.dp))
-                                Text(if (saved) "In Watchlist" else "Add to Watchlist", fontWeight = FontWeight.Bold)
+                                Icon(if (saved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(if (saved) "Added to list" else "Add to list", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
-                                onClick = onBack,
-                                modifier = Modifier.height(50.dp),
-                                shape = RoundedCornerShape(15.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF45474E)),
+                                onClick = {
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(android.content.Intent.EXTRA_TEXT, "https://movie-lab.zone.id/movie/${movie.id}")
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(send, "Share title"))
+                                },
+                                modifier = Modifier.height(46.dp), shape = RoundedCornerShape(24.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = 0.45f)),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = AppText)
-                            ) { Text("Close") }
-                        }
-                        Spacer(Modifier.height(24.dp))
-                        Text("OVERVIEW", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            if (movie.genres.isNotBlank()) "Explore ${movie.title}, listed as ${movie.type.lowercase()} in ${movie.genres}. More synopsis and cast information will appear when the full title-details endpoint is connected."
-                            else "More synopsis, cast and production information will appear here when the full title-details endpoint is connected.",
-                            color = Color(0xFFD0D1D5), fontSize = 14.sp, lineHeight = 21.sp
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        if (movie.genres.isNotBlank()) {
-                            Text("GENRES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                            Spacer(Modifier.height(9.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                movie.genres.split(",", "/", "|").map { it.trim() }.filter { it.isNotBlank() }.take(4).forEach { DetailTag(it) }
+                            ) {
+                                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.width(4.dp)); Text("Share", fontSize = 12.sp)
                             }
-                            Spacer(Modifier.height(20.dp))
+                            if (info?.trailerUrl?.startsWith("http") == true) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(info.trailerUrl)))
+                                        }
+                                    },
+                                    modifier = Modifier.height(46.dp), shape = RoundedCornerShape(24.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = 0.45f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppText)
+                                ) { Text("Trailer", fontSize = 12.sp) }
+                            }
                         }
-                        if (movie.type.contains("series", true) || movie.type.contains("tv", true)) {
-                            Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp)) {
-                                    Text("SEASONS & EPISODES", color = AppText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                    Spacer(Modifier.height(5.dp))
-                                    Text("Season and episode listings will appear here once the title-details endpoint is connected.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+
+                        Spacer(Modifier.height(23.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Language, null, tint = Accent, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("AUDIO / DUB VERSIONS", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (info?.dubs?.isNotEmpty() == true) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                items(info.dubs) { dub ->
+                                    val active = selectedDub == dub
+                                    Text(
+                                        dub, color = if (active) Color(0xFF062D22) else AppText,
+                                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                                            .background(if (active) Accent else Panel)
+                                            .clickable { selectedDub = dub }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
                                 }
                             }
-                            Spacer(Modifier.height(22.dp))
+                        } else {
+                            Text("Audio options aren't listed for this title.", color = Muted, fontSize = 12.sp)
                         }
-                        Text("MORE TO EXPLORE", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+
+                        Spacer(Modifier.height(23.dp))
+                        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Info, null, tint = Accent, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("SYNOPSIS", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.height(11.dp))
+                                Text(
+                                    when {
+                                        !info?.description.isNullOrBlank() -> info!!.description
+                                        loadingDetails -> "Loading synopsis…"
+                                        detailError -> "Movie details are temporarily unavailable. Check your connection and try again."
+                                        else -> "No synopsis is available for this title."
+                                    },
+                                    color = AppText, fontSize = 13.sp, lineHeight = 20.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(22.dp))
+                        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Groups, null, tint = Accent, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("CAST", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                if (info?.cast?.isNotEmpty() == true) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+                                        items(info.cast) { person ->
+                                            Column(Modifier.width(76.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Box(Modifier.size(62.dp).clip(CircleShape).background(Bg), contentAlignment = Alignment.Center) {
+                                                    if (person.avatar.isNotBlank()) {
+                                                        AsyncImage(person.avatar, contentDescription = person.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                                    } else {
+                                                        Icon(Icons.Rounded.Person, null, tint = Muted, modifier = Modifier.size(30.dp))
+                                                    }
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(person.name, color = AppText, fontSize = 10.sp, maxLines = 2,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                                                if (person.role.isNotBlank()) Text(person.role, color = Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Text(if (loadingDetails) "Loading cast…" else "Cast information isn't available.", color = Muted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+
+                        if (seasons.isNotEmpty()) {
+                            Spacer(Modifier.height(24.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.VideoLibrary, null, tint = Accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("EPISODES", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(seasons) { season ->
+                                    val active = selectedSeason == season.number
+                                    Text(
+                                        "Season ${season.number}",
+                                        color = if (active) Color(0xFF052D22) else AppText,
+                                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clip(RoundedCornerShape(18.dp))
+                                            .background(if (active) Accent else Panel)
+                                            .clickable { selectedSeason = season.number }
+                                            .padding(horizontal = 15.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            if (episodeCount > 0) {
+                                val episodeNumbers = (1..episodeCount.coerceAtMost(100)).toList()
+                                androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 1200.dp),
+                                    userScrollEnabled = false,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    items(episodeNumbers) { episode ->
+                                        Surface(color = Panel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(13.dp)) {
+                                                Text("EPISODE", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                                                Spacer(Modifier.height(4.dp))
+                                                Text(episode.toString().padStart(2, '0'), color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text("Episode list isn't available yet.", color = Muted, fontSize = 12.sp)
+                            }
+                        } else if (movie.type.contains("series", true) || movie.type.contains("tv", true)) {
+                            Spacer(Modifier.height(22.dp))
+                            Text(if (loadingDetails) "Loading episodes…" else "Season and episode information isn't available.", color = Muted, fontSize = 12.sp)
+                        }
+
+                        Spacer(Modifier.height(24.dp))
+                        Text("MORE LIKE THIS", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(12.dp))
                     }
                 }
+
                 if (recommendations.isNotEmpty()) {
                     item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                             items(recommendations) { item ->
-                                Column(
-                                    Modifier.width(118.dp).clip(RoundedCornerShape(11.dp)).background(Panel)
-                                        .clickable { onSelect(item) }
-                                ) {
-                                    Box(Modifier.fillMaxWidth().aspectRatio(0.70f).background(Color(0xFF282A30))) {
-                                        if (item.poster.isNotBlank()) AsyncImage(
-                                            model = item.poster, contentDescription = item.title,
-                                            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
-                                        )
+                                Column(Modifier.width(112.dp).clip(RoundedCornerShape(12.dp)).background(Panel).clickable { onSelect(item) }) {
+                                    Box(Modifier.fillMaxWidth().aspectRatio(0.70f).background(Panel)) {
+                                        if (item.poster.isNotBlank()) AsyncImage(model = item.poster, contentDescription = item.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
-                                    Text(item.title, color = AppText, fontSize = 12.sp, maxLines = 2,
-                                        minLines = 2, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(8.dp))
+                                    Text(item.title, color = AppText, fontSize = 11.sp, maxLines = 2, minLines = 2,
+                                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
                                 }
                             }
                         }
@@ -798,6 +1154,14 @@ private fun MovieDetailsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailInfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.width(74.dp))
+        Text(value, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
     }
 }
 
