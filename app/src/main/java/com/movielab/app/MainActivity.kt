@@ -330,16 +330,15 @@ fun MovieLabApp() {
 
 @Composable
 private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    // Keep Movie Lab's original five destinations and emerald/dark palette.
-    // Only the dock silhouette, thickness, elevation and spacing follow the reference.
+    // Compact floating capsule: retain Movie Lab's five tabs and theme-aware colours.
     Row(
         modifier
             .fillMaxWidth()
-            .height(88.dp)
-            .shadow(18.dp, RoundedCornerShape(50.dp), clip = false)
-            .clip(RoundedCornerShape(50.dp))
+            .height(64.dp)
+            .shadow(14.dp, RoundedCornerShape(40.dp), clip = false)
+            .clip(RoundedCornerShape(40.dp))
             .background(Panel)
-            .padding(horizontal = 5.dp, vertical = 7.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -356,23 +355,29 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(25.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .clickable { onSelect(index) }
-                    .background(if (active) (if (appDarkMode) Color(0xFF174D3E) else Color(0xFFD8F5EA)) else Color.Transparent),
+                    .background(
+                        if (active) {
+                            if (appDarkMode) Color(0xFF174D3E) else Color(0xFFD8F5EA)
+                        } else Color.Transparent
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Icon(
                     icon,
                     contentDescription = label,
-                    tint = if (active) (if (appDarkMode) Accent else Color(0xFF087A61)) else Muted,
-                    modifier = Modifier.size(24.dp)
+                    tint = if (active) {
+                        if (appDarkMode) Accent else Color(0xFF087A61)
+                    } else Muted,
+                    modifier = Modifier.size(21.dp)
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     label,
                     color = if (active) AppText else Muted,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1
                 )
