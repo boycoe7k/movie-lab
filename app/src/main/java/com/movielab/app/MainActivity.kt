@@ -1,13 +1,28 @@
 package com.movielab.app
 
 import android.os.Bundle
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
+import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.ui.PlayerView
 import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,7 +48,6 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -59,8 +73,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -88,7 +100,26 @@ private val categories = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingVideo(intent)
         setContent { MovieLabApp() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingVideo(intent)
+    }
+
+    private fun handleIncomingVideo(incoming: Intent?) {
+        val uri = incoming?.takeIf { it.action == Intent.ACTION_SEND }?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            ?: return
+        runCatching {
+            val folder = java.io.File(filesDir, "Received").apply { mkdirs() }
+            val name = "received_${System.currentTimeMillis()}.mp4"
+            contentResolver.openInputStream(uri)?.use { input ->
+                java.io.File(folder, name).outputStream().use { output -> input.copyTo(output) }
+            }
+        }
     }
 }
 
@@ -133,6 +164,8 @@ fun MovieLabApp() {
     var error by remember { mutableStateOf("") }
     var showingCachedCatalogue by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Movie?>(null) }
+    var playingUri by remember { mutableStateOf<Uri?>(null) }
+    var playingTitle by remember { mutableStateOf("Movie Lab Player") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeCategory by remember { mutableStateOf("All") }
 
@@ -334,8 +367,12 @@ fun MovieLabApp() {
                 saved = watchlist.any { it.id == movie.id },
                 onBack = { selected = null },
                 onSave = { toggleSaved(movie) },
-                onSelect = { selected = it }
+                onSelect = { selected = it },
+                onPlay = { uri, title -> playingUri = uri; playingTitle = title }
             )
+        }
+        playingUri?.let { uri ->
+            MovieLabPlayer(uri = uri, title = playingTitle, onClose = { playingUri = null })
         }
     }
 }
@@ -590,135 +627,141 @@ private fun ShortsScreen() {
     }
 }
 
+private data class DeviceVideo(val uri: Uri, val name: String, val size: Long)
+
+@Composable
+private fun MovieLabPlayer(uri: Uri, title: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val player = remember(uri) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(Color.Black)) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Close player", tint = Color.White) }
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
+                modifier = Modifier.fillMaxWidth().weight(1f))
+            Text("Playing in Movie Lab", color = Color.LightGray, fontSize = 12.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(16.dp))
+        }
+    }
+}
+
 @Composable
 private fun DownloadsScreen() {
     val context = LocalContext.current
-    var selectedSection by remember { mutableStateOf("MovieBox") }
+    var selectedSection by remember { mutableStateOf("Movie Lab") }
     var refreshKey by remember { mutableIntStateOf(0) }
-    val appFiles = remember(refreshKey) {
-        val roots = listOfNotNull(
-            context.getExternalFilesDir("Movies"),
-            context.getExternalFilesDir("downloads"),
-            context.getExternalFilesDir(null)?.resolve("Movies")
-        )
-        roots.flatMap { dir -> dir.listFiles()?.filter { it.isFile } ?: emptyList() }
-            .distinctBy { it.absolutePath }
-            .sortedByDescending { it.lastModified() }
+    var deviceVideos by remember { mutableStateOf<List<DeviceVideo>>(emptyList()) }
+    var receivedFiles by remember { mutableStateOf<List<java.io.File>>(emptyList()) }
+    var playerRequest by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+    var transferFile by remember { mutableStateOf<DeviceVideo?>(null) }
+    val videoPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_VIDEO else Manifest.permission.READ_EXTERNAL_STORAGE
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) refreshKey++ }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
-    val storage = remember(refreshKey) {
-        runCatching {
-            val path = context.getExternalFilesDir(null)?.absolutePath ?: context.filesDir.absolutePath
-            val stat = StatFs(path)
-            val free = stat.availableBytes
-            val total = stat.totalBytes
-            Pair(free, total)
-        }.getOrDefault(Pair(0L, 0L))
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { runCatching { context.contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) }; playerRequest = it to (it.lastPathSegment?.substringAfterLast('/') ?: "Video") }
     }
-    fun formatBytes(bytes: Long): String {
-        if (bytes <= 0L) return "0 B"
-        val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-        return if (gb >= 1.0) String.format(java.util.Locale.US, "%.1f GB", gb)
-        else String.format(java.util.Locale.US, "%.0f MB", bytes / (1024.0 * 1024.0))
+    LaunchedEffect(refreshKey) {
+        if (ContextCompat.checkSelfPermission(context, videoPermission) == PackageManager.PERMISSION_GRANTED) {
+            val list = mutableListOf<DeviceVideo>()
+            val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.SIZE)
+            context.contentResolver.query(collection, projection, null, null, "${MediaStore.Video.Media.DATE_ADDED} DESC")?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    list += DeviceVideo(android.content.ContentUris.withAppendedId(collection, id), cursor.getString(nameCol) ?: "Video", cursor.getLong(sizeCol))
+                }
+            }
+            deviceVideos = list
+        }
+        val dir = java.io.File(context.filesDir, "Received")
+        receivedFiles = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
     }
-
+    fun bytes(value: Long): String = if (value >= 1073741824L) String.format("%.1f GB", value / 1073741824.0) else String.format("%.0f MB", value / 1048576.0)
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.weight(1f))
-            Surface(
-                color = Panel, shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.clickable { refreshKey++ }
-            ) {
+            Surface(color = Panel, shape = RoundedCornerShape(24.dp), modifier = Modifier.clickable { selectedSection = "Transfer" }) {
                 Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Download, null, tint = Accent, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.Share, null, tint = Accent, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp))
                     Text("Transfer", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
-        HorizontalDivider(color = Muted.copy(alpha = 0.18f))
-        Row(
-            Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 18.dp, bottom = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Downloaded", color = AppText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text("${formatBytes(storage.first)} available", color = Muted, fontSize = 12.sp)
+        HorizontalDivider(color = Muted.copy(alpha = .18f))
+        Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 18.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Downloaded", color = AppText, fontSize = 19.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f))
+            Text("On this device", color = Muted, fontSize = 12.sp)
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            listOf("MovieBox", "Local files ${appFiles.size}", "Received").forEach { label ->
-                val key = when {
-                    label.startsWith("Local files") -> "Local files"
-                    else -> label
-                }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            listOf("Movie Lab", "Local videos ${deviceVideos.size}", "Received", "Transfer").forEach { label ->
+                val key = if (label.startsWith("Local videos")) "Local videos" else label
                 val active = selectedSection == key
-                Text(
-                    label,
-                    color = if (active) Color(0xFF17191D) else AppText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(CircleShape)
-                        .background(if (active) Color.White else Panel)
-                        .clickable { selectedSection = key }
-                        .padding(horizontal = 15.dp, vertical = 9.dp)
-                )
+                Text(label, color = if (active) Color(0xFF17191D) else AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(CircleShape).background(if (active) Color.White else Panel).clickable { selectedSection = key }.padding(horizontal = 15.dp, vertical = 9.dp))
             }
         }
-
         when (selectedSection) {
-            "Local files" -> {
-                if (appFiles.isEmpty()) {
-                    DownloadsEmptyState(
-                        title = "No local files yet",
-                        message = "Videos saved inside Movie Lab will appear here.",
-                        button = "Refresh",
-                        onAction = { refreshKey++ }
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 17.dp, vertical = 15.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(appFiles) { file ->
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-                                    .background(Panel).padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Bg), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(23.dp))
-                                }
-                                Spacer(Modifier.width(11.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(file.name, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(formatBytes(file.length()), color = Muted, fontSize = 11.sp)
-                                }
+            "Local videos" -> {
+                if (ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED) {
+                    DownloadsEmptyState("Allow video access", "Movie Lab needs permission to list videos stored on your phone.", "Allow access") { permissionLauncher.launch(videoPermission) }
+                    TextButton(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Choose a video instead") }
+                } else if (deviceVideos.isEmpty()) {
+                    DownloadsEmptyState("No videos found", "Videos on your phone will appear here.", "Refresh") { refreshKey++ }
+                } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    items(deviceVideos) { video ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Panel).clickable { playerRequest = video.uri to video.name }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(32.dp)); Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(video.name, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(bytes(video.size), color = Muted, fontSize = 11.sp)
                             }
+                            IconButton(onClick = { transferFile = video }) { Icon(Icons.Rounded.Share, "Share", tint = Accent) }
                         }
                     }
                 }
             }
-            "Received" -> DownloadsEmptyState(
-                title = "Nothing received yet",
-                message = "Files shared with Movie Lab will appear here.",
-                button = "Refresh",
-                onAction = { refreshKey++ }
-            )
-            else -> DownloadsEmptyState(
-                title = "Your downloads will show up here",
-                message = "Movie Lab downloads will be listed here when available.",
-                button = "Find more free sources",
-                onAction = { selectedSection = "Local files" }
-            )
+            "Received" -> if (receivedFiles.isEmpty()) DownloadsEmptyState("Nothing received yet", "Videos shared to Movie Lab will appear here.", "Refresh") { refreshKey++ }
+                else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    items(receivedFiles) { file ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Panel).clickable { playerRequest = Uri.fromFile(file) to file.name }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Accent); Spacer(Modifier.width(10.dp))
+                            Text(file.name, color = AppText, modifier = Modifier.weight(1f), maxLines = 1); Text(bytes(file.length()), color = Muted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            "Transfer" -> DownloadsEmptyState("Share videos with friends", "Choose a video and send it through Android sharing. Videos shared to Movie Lab appear in Received.", "Browse phone videos") {
+                selectedSection = "Local videos"
+                if (ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED) permissionLauncher.launch(videoPermission)
+            }
+            else -> DownloadsEmptyState("Your Movie Lab downloads will appear here", "Downloads started inside Movie Lab will be listed here.", "Browse local videos") { selectedSection = "Local videos" }
         }
     }
+    transferFile?.let { file ->
+        AlertDialog(onDismissRequest = { transferFile = null }, title = { Text("Transfer video") }, text = { Text("Share ${file.name} with another app or nearby device.") },
+            confirmButton = { TextButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply { type = "video/*"; putExtra(Intent.EXTRA_STREAM, file.uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                context.startActivity(Intent.createChooser(send, "Transfer video")); transferFile = null
+            }) { Text("Share") } }, dismissButton = { TextButton(onClick = { transferFile = null }) { Text("Cancel") } })
+    }
+    playerRequest?.let { req -> MovieLabPlayer(req.first, req.second) { playerRequest = null } }
 }
 
 @Composable
@@ -883,7 +926,8 @@ private fun MovieDetailsScreen(
     saved: Boolean,
     onBack: () -> Unit,
     onSave: () -> Unit,
-    onSelect: (Movie) -> Unit
+    onSelect: (Movie) -> Unit,
+    onPlay: (Uri, String) -> Unit
 ) {
     val context = LocalContext.current
     var details by remember(movie.id, movie.detailPath) { mutableStateOf<MovieDetails?>(null) }
@@ -891,6 +935,10 @@ private fun MovieDetailsScreen(
     var detailError by remember(movie.id, movie.detailPath) { mutableStateOf(false) }
     var selectedDub by remember(movie.id) { mutableStateOf("Original Audio") }
     var selectedSeason by remember(movie.id) { mutableIntStateOf(1) }
+    var selectedQuality by remember(movie.id) { mutableStateOf("Auto") }
+    var dubMenuExpanded by remember { mutableStateOf(false) }
+    var seasonMenuExpanded by remember { mutableStateOf(false) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(movie.id, movie.detailPath) {
         loadingDetails = true
@@ -918,7 +966,9 @@ private fun MovieDetailsScreen(
                 contentPadding = PaddingValues(bottom = 32.dp)
             ) {
                 item {
-                    Box(Modifier.fillMaxWidth().height(365.dp)) {
+                    Box(Modifier.fillMaxWidth().height(238.dp).clickable {
+                        info?.trailerUrl?.takeIf { it.startsWith("http") }?.let { onPlay(Uri.parse(it), title) }
+                    }) {
                         val heroImage = info?.backdrop?.ifBlank { movie.poster } ?: movie.poster
                         if (heroImage.isNotBlank()) {
                             AsyncImage(
@@ -933,6 +983,10 @@ private fun MovieDetailsScreen(
                         Box(Modifier.fillMaxSize().background(
                             Brush.verticalGradient(0f to Color(0x44000000), 0.38f to Color(0x33000000), 1f to Bg)
                         ))
+                        Box(Modifier.align(Alignment.Center).size(58.dp).clip(CircleShape)
+                            .background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.PlayArrow, "Play in Movie Lab", tint = Color.White, modifier = Modifier.size(38.dp))
+                        }
                         IconButton(
                             onClick = onBack,
                             modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()
@@ -1011,22 +1065,17 @@ private fun MovieDetailsScreen(
                             Text("AUDIO / DUB VERSIONS", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.height(10.dp))
-                        if (info?.dubs?.isNotEmpty() == true) {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                items(info.dubs) { dub ->
-                                    val active = selectedDub == dub
-                                    Text(
-                                        dub, color = if (active) Color(0xFF062D22) else AppText,
-                                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.clip(RoundedCornerShape(18.dp))
-                                            .background(if (active) Accent else Panel)
-                                            .clickable { selectedDub = dub }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
+                        Box {
+                            OutlinedButton(onClick = { dubMenuExpanded = true }, shape = RoundedCornerShape(9.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = .4f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = AppText)) {
+                                Text(selectedDub, fontSize = 12.sp); Spacer(Modifier.width(8.dp)); Text("⌄")
+                            }
+                            DropdownMenu(expanded = dubMenuExpanded, onDismissRequest = { dubMenuExpanded = false }) {
+                                (info?.dubs?.ifEmpty { listOf("Original Audio") } ?: listOf("Original Audio")).forEach { dub ->
+                                    DropdownMenuItem(text = { Text(dub) }, onClick = { selectedDub = dub; dubMenuExpanded = false })
                                 }
                             }
-                        } else {
-                            Text("Audio options aren't listed for this title.", color = Muted, fontSize = 12.sp)
                         }
 
                         Spacer(Modifier.height(23.dp))
@@ -1091,18 +1140,31 @@ private fun MovieDetailsScreen(
                                 Text("EPISODES", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.height(12.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(seasons) { season ->
-                                    val active = selectedSeason == season.number
-                                    Text(
-                                        "Season ${season.number}",
-                                        color = if (active) Color(0xFF052D22) else AppText,
-                                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clip(RoundedCornerShape(18.dp))
-                                            .background(if (active) Accent else Panel)
-                                            .clickable { selectedSeason = season.number }
-                                            .padding(horizontal = 15.dp, vertical = 9.dp)
-                                    )
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box {
+                                    OutlinedButton(onClick = { seasonMenuExpanded = true }, shape = RoundedCornerShape(9.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = .4f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppText)) {
+                                        Text("Season ${selectedSeason.toString().padStart(2, '0')}", fontSize = 12.sp); Text("⌄")
+                                    }
+                                    DropdownMenu(expanded = seasonMenuExpanded, onDismissRequest = { seasonMenuExpanded = false }) {
+                                        seasons.forEach { season ->
+                                            DropdownMenuItem(text = { Text("Season ${season.number.toString().padStart(2, '0')}") },
+                                                onClick = { selectedSeason = season.number; seasonMenuExpanded = false })
+                                        }
+                                    }
+                                }
+                                Box {
+                                    OutlinedButton(onClick = { qualityMenuExpanded = true }, shape = RoundedCornerShape(9.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, Muted.copy(alpha = .4f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AppText)) {
+                                        Text(selectedQuality, fontSize = 12.sp); Text("⌄")
+                                    }
+                                    DropdownMenu(expanded = qualityMenuExpanded, onDismissRequest = { qualityMenuExpanded = false }) {
+                                        listOf("Auto", "1080p", "720p", "480p", "360p").forEach { quality ->
+                                            DropdownMenuItem(text = { Text(quality) }, onClick = { selectedQuality = quality; qualityMenuExpanded = false })
+                                        }
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
