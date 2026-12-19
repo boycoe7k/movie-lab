@@ -23,7 +23,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,7 +31,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -48,9 +46,9 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -77,6 +75,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -202,6 +201,11 @@ fun MovieLabApp() {
     var subtitles by remember { mutableStateOf(prefs.getBoolean("subtitles", true)) }
     var dataSaver by remember { mutableStateOf(prefs.getBoolean("data_saver", false)) }
     var keepScreenOn by remember { mutableStateOf(prefs.getBoolean("keep_screen_on", true)) }
+    var confirmClearHistory by remember { mutableStateOf(prefs.getBoolean("confirm_clear_history", true)) }
+    var compactCards by remember { mutableStateOf(prefs.getBoolean("compact_cards", false)) }
+    var hapticFeedback by remember { mutableStateOf(prefs.getBoolean("haptic_feedback", true)) }
+    var showPlaybackProgress by remember { mutableStateOf(prefs.getBoolean("show_progress", true)) }
+
     var history by remember { mutableStateOf<List<Movie>>(runCatching {
         val arr = JSONArray(prefs.getString("watch_history", "[]"))
         (0 until arr.length()).map { i -> arr.getJSONObject(i).let { o -> Movie(
@@ -240,6 +244,7 @@ fun MovieLabApp() {
     var playingTitle by remember { mutableStateOf("Movie Lab Player") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeCategory by remember { mutableStateOf("All") }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
 
     fun persistWatchlist(items: List<Movie>) {
         watchlist = items
@@ -440,6 +445,12 @@ fun MovieLabApp() {
                         streamQuality = streamQuality, downloadQuality = downloadQuality, speedBoost = speedBoost,
                         wifiOnly = wifiOnly, autoPlay = autoPlay, subtitles = subtitles, dataSaver = dataSaver,
                         keepScreenOn = keepScreenOn,
+                        confirmClearHistory = confirmClearHistory, compactCards = compactCards,
+                        hapticFeedback = hapticFeedback, showPlaybackProgress = showPlaybackProgress,
+                        onConfirmClearHistoryChange = { confirmClearHistory = it; prefs.edit().putBoolean("confirm_clear_history", it).apply() },
+                        onCompactCardsChange = { compactCards = it; prefs.edit().putBoolean("compact_cards", it).apply() },
+                        onHapticFeedbackChange = { hapticFeedback = it; prefs.edit().putBoolean("haptic_feedback", it).apply() },
+                        onShowPlaybackProgressChange = { showPlaybackProgress = it; prefs.edit().putBoolean("show_progress", it).apply() },
                         onBack = { selectedTab = 4 },
                         onThemeChange = { themeMode = it; prefs.edit().putString("theme_mode", it).apply(); appDarkMode = when(it) { "dark" -> true; "light" -> false; else -> systemDark } },
                         onAccentChange = { accentName = it; prefs.edit().putString("accent_name",it).apply() },
@@ -462,12 +473,32 @@ fun MovieLabApp() {
                             uiStyle = "Classic"; effect = "None"; navStyle = "Floating"; searchStyle = "Rounded"
                             streamQuality = "480p"; downloadQuality = "Original"; speedBoost = 1f
                             wifiOnly = false; autoPlay = true; subtitles = true; dataSaver = false; keepScreenOn = true
+                            confirmClearHistory = true; compactCards = false; hapticFeedback = true; showPlaybackProgress = true
                         }
                     )
                     6 -> HistoryScreen(history, onSelect = { addHistory(it); selected = it }, onClear = {
-                        history = emptyList(); prefs.edit().remove("watch_history").apply()
+                        if (confirmClearHistory) {
+                            showClearHistoryDialog = true
+                        } else {
+                            history = emptyList(); prefs.edit().remove("watch_history").apply()
+                        }
                     })
                 }
+            }
+            if (showClearHistoryDialog) {
+                AlertDialog(
+                    onDismissRequest = { showClearHistoryDialog = false },
+                    title = { Text("Clear watch history?") },
+                    text = { Text("This will remove all titles from your watch history.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            history = emptyList()
+                            prefs.edit().remove("watch_history").apply()
+                            showClearHistoryDialog = false
+                        }) { Text("Clear") }
+                    },
+                    dismissButton = { TextButton(onClick = { showClearHistoryDialog = false }) { Text("Cancel") } }
+                )
             }
             AmbientEffectLayer()
             FloatingBottomNav(
@@ -588,9 +619,6 @@ private fun HomeFeed(
         contentPadding = PaddingValues(bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        if (category == "All") {
-            item { movies.firstOrNull()?.let { HeroBanner(it, onSelect) } }
-        }
         item {
             LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categories) { item ->
@@ -610,6 +638,7 @@ private fun HomeFeed(
         }
 
         if (category == "All") {
+            item { HeroCarousel(movies.take(8), onSelect) }
             item { MovieSection("Trending Now", movies.take(14), onSelect, watchlist, onSave, landscape = true) }
             item { MovieSection("Popular Series", series.take(18), onSelect, watchlist, onSave) }
             item { MovieSection("Popular Movies", films.take(18), onSelect, watchlist, onSave) }
@@ -651,6 +680,33 @@ private fun HomeFeed(
 }
 
 @Composable
+private fun HeroCarousel(movies: List<Movie>, onSelect: (Movie) -> Unit) {
+    if (movies.isEmpty()) return
+    var current by remember(movies) { mutableIntStateOf(0) }
+    LaunchedEffect(movies) {
+        while (true) {
+            kotlinx.coroutines.delay(5000)
+            current = (current + 1) % movies.size
+        }
+    }
+    val movie = movies[current]
+    Box(Modifier.fillMaxWidth().height(390.dp).clickable { onSelect(movie) }) {
+        AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+            Text("FEATURED", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text(movie.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(movie.type, color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                movies.take(8).forEachIndexed { index, _ ->
+                    Box(Modifier.size(if (index == current) 18.dp else 6.dp, 6.dp).clip(CircleShape)
+                        .background(if (index == current) Accent else Color.White.copy(alpha = .55f)))
+                }
+            }
+        }
+    }
+}
+
 private fun HeroBanner(movie: Movie, onSelect: (Movie) -> Unit) {
     Box(Modifier.fillMaxWidth().height(320.dp).clickable { onSelect(movie) }) {
         if (movie.poster.isNotBlank()) AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -776,6 +832,45 @@ private fun MovieLabPlayer(uri: Uri, title: String, onClose: () -> Unit) {
 }
 
 @Composable
+private fun LocalVideoCard(video: DeviceVideo, onPlay: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, video.uri) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val retriever = android.media.MediaMetadataRetriever()
+                retriever.setDataSource(context, video.uri)
+                val frame = retriever.getFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                retriever.release()
+                frame
+            }.getOrNull()
+        }
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).clickable { onPlay() }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (bitmap != null) {
+            androidx.compose.foundation.Image(bitmap!!.asImageBitmap(), null, Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.size(112.dp, 70.dp).clip(RoundedCornerShape(9.dp)).background(Bg), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = Muted, modifier = Modifier.size(30.dp))
+            }
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(video.name, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (video.size > 0) "${video.size / 1048576} MB" else "Video", color = Muted, fontSize = 11.sp)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More options", tint = Muted) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Play") }, onClick = { menu = false; onPlay() })
+                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; onShare() })
+                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
+            }
+        }
+    }
+}
+
+@Composable
 private fun DownloadsScreen() {
     val context = LocalContext.current
     var selectedSection by remember { mutableStateOf("Movie Lab") }
@@ -819,20 +914,17 @@ private fun DownloadsScreen() {
         Row(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads", color = AppText, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.weight(1f))
-            Surface(color = Panel, shape = RoundedCornerShape(24.dp), modifier = Modifier.clickable { selectedSection = "Transfer" }) {
-                Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Share, null, tint = Accent, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp))
-                    Text("Transfer", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
         }
         HorizontalDivider(color = Muted.copy(alpha = .18f))
         Row(Modifier.fillMaxWidth().padding(start = 19.dp, end = 19.dp, top = 18.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloaded", color = AppText, fontSize = 19.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f))
-            Text("On this device", color = Muted, fontSize = 12.sp)
+            val stat = StatFs(context.filesDir.absolutePath)
+            val freeBytes = stat.availableBytes
+            val freeLabel = if (freeBytes >= 1073741824L) String.format("%.1f GB left", freeBytes / 1073741824.0) else String.format("%.0f MB left", freeBytes / 1048576.0)
+            Text(freeLabel, color = Muted, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            listOf("Movie Lab", "Local videos ${deviceVideos.size}", "Received", "Transfer").forEach { label ->
+            listOf("Movie Lab", "Local videos ${deviceVideos.size}", "Received").forEach { label ->
                 val key = if (label.startsWith("Local videos")) "Local videos" else label
                 val active = selectedSection == key
                 Text(label, color = if (active) Color(0xFF17191D) else AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
@@ -848,14 +940,15 @@ private fun DownloadsScreen() {
                     DownloadsEmptyState("No videos found", "Videos on your phone will appear here.", "Refresh") { refreshKey++ }
                 } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     items(deviceVideos) { video ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Panel).clickable { playerRequest = video.uri to video.name }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(32.dp)); Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(video.name, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(bytes(video.size), color = Muted, fontSize = 11.sp)
+                        LocalVideoCard(
+                            video = video,
+                            onPlay = { playerRequest = video.uri to video.name },
+                            onShare = { transferFile = video },
+                            onDelete = {
+                                runCatching { context.contentResolver.delete(video.uri, null, null) }
+                                refreshKey++
                             }
-                            IconButton(onClick = { transferFile = video }) { Icon(Icons.Rounded.Share, "Share", tint = Accent) }
-                        }
+                        )
                     }
                 }
             }
@@ -868,10 +961,6 @@ private fun DownloadsScreen() {
                         }
                     }
                 }
-            "Transfer" -> DownloadsEmptyState("Share videos with friends", "Choose a video and send it through Android sharing. Videos shared to Movie Lab appear in Received.", "Browse phone videos") {
-                selectedSection = "Local videos"
-                if (ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED) permissionLauncher.launch(videoPermission)
-            }
             else -> DownloadsEmptyState("Your Movie Lab downloads will appear here", "Downloads started inside Movie Lab will be listed here.", "Browse local videos") { selectedSection = "Local videos" }
         }
     }
@@ -1064,7 +1153,11 @@ private fun SettingsScreen(
     themeMode: String, accentName: String, customHex: String, uiStyle: String, effect: String,
     navStyle: String, searchStyle: String, streamQuality: String, downloadQuality: String,
     speedBoost: Float, wifiOnly: Boolean, autoPlay: Boolean, subtitles: Boolean, dataSaver: Boolean,
-    keepScreenOn: Boolean, onBack: () -> Unit, onThemeChange: (String) -> Unit,
+    keepScreenOn: Boolean, confirmClearHistory: Boolean, compactCards: Boolean,
+    hapticFeedback: Boolean, showPlaybackProgress: Boolean,
+    onConfirmClearHistoryChange: (Boolean) -> Unit, onCompactCardsChange: (Boolean) -> Unit,
+    onHapticFeedbackChange: (Boolean) -> Unit, onShowPlaybackProgressChange: (Boolean) -> Unit,
+    onBack: () -> Unit, onThemeChange: (String) -> Unit,
     onAccentChange: (String) -> Unit, onCustomHexChange: (String) -> Unit,
     onUiStyleChange: (String) -> Unit, onEffectChange: (String) -> Unit,
     onNavStyleChange: (String) -> Unit, onSearchStyleChange: (String) -> Unit,
@@ -1077,70 +1170,76 @@ private fun SettingsScreen(
     var customDialog by remember { mutableStateOf(false) }
     var customInput by remember(customHex) { mutableStateOf(customHex) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Settings", color = AppText, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onBack) { Text("Done", color = Accent) }
-        }
-        Text("Make Movie Lab yours.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 18.dp))
-        SettingsCard("PERSONALIZATION", "Theme & colour") {
-            Text("App theme", color = AppText, fontWeight = FontWeight.SemiBold)
+        Text("Settings", color = AppText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(20.dp))
+        SettingsCard("PERSONALIZATION", Icons.Rounded.Palette) {
+            SettingsLabel("Theme")
             ChoiceRow(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), themeMode, onThemeChange)
             Spacer(Modifier.height(15.dp))
-            Text("Accent colour", color = AppText, fontWeight = FontWeight.SemiBold)
+            SettingsLabel("Accent colour")
             val colors = listOf("Emerald", "Sky blue", "Yellow", "Green", "Red", "Purple", "Pink", "Orange", "Teal", "Indigo", "Lime")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 colors.forEach { name ->
                     val c = palette[name] ?: Color(0xFF25D69A)
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(c).clickable { onAccentChange(if (name == "Green") "Emerald" else name) }, contentAlignment = Alignment.Center) {
-                        if (accentName == name || (name == "Green" && accentName == "Emerald")) Text("✓", color = Color.Black, fontWeight = FontWeight.Bold)
+                    val active = accentName == name || (name == "Green" && accentName == "Emerald")
+                    Surface(color = if (active) AppText.copy(alpha = .12f) else Color.Transparent,
+                        shape = RoundedCornerShape(9.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (active) AppText else Muted.copy(alpha = .35f)),
+                        modifier = Modifier.clickable { onAccentChange(if (name == "Green") "Emerald" else name) }) {
+                        Row(Modifier.padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(13.dp).clip(CircleShape).background(c))
+                            Spacer(Modifier.width(6.dp))
+                            Text(name, color = AppText, fontSize = 11.sp)
+                        }
                     }
                 }
-                OutlinedButton(onClick = { customDialog = true }) { Text("Custom +") }
+                OutlinedButton(onClick = { customDialog = true }) { Text("Custom") }
             }
-            Spacer(Modifier.height(18.dp))
-            Text("Interface style", color = AppText, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(15.dp))
+            SettingsLabel("Interface style")
             ChoiceRow(listOf("Classic" to "Classic", "Liquid Glass" to "Liquid glass", "Neumorphism" to "Neumorphism", "Blurry Glass" to "Blur glass", "Minimal" to "Minimal", "AMOLED" to "AMOLED", "Aurora" to "Aurora", "Gradient" to "Gradient"), uiStyle, onUiStyleChange)
-            Text("Liquid Glass adds layered translucency, reflective edges and soft highlights across cards, search and navigation.", color = Muted, fontSize = 11.sp)
-            Spacer(Modifier.height(14.dp))
-            Text("Ambient effects", color = AppText, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(15.dp))
+            SettingsLabel("Ambient effects")
             ChoiceRow(listOf("None" to "Off", "Snow" to "Snow", "Flowers" to "Flowers", "Stars" to "Stars", "Bubbles" to "Bubbles", "Rain" to "Rain"), effect, onEffectChange)
-            Spacer(Modifier.height(14.dp))
-            Text("Bottom navigation", color = AppText, fontWeight = FontWeight.SemiBold)
+        }
+        SettingsCard("NAVIGATION", Icons.Rounded.Tune) {
+            SettingsLabel("Bottom navigation")
             ChoiceRow(listOf("Floating" to "Floating", "Normal" to "Normal", "Compact" to "Compact", "Glass" to "Glass"), navStyle, onNavStyleChange)
             Spacer(Modifier.height(14.dp))
-            Text("Search bar", color = AppText, fontWeight = FontWeight.SemiBold)
+            SettingsLabel("Search bar")
             ChoiceRow(listOf("Rounded" to "Rounded", "Pill" to "Pill", "Outlined" to "Outlined", "Minimal" to "Minimal"), searchStyle, onSearchStyleChange)
         }
-        SettingsCard("DOWNLOAD OPTIONS", "Playback & downloads") {
-            Text("Default streaming quality", color = AppText, fontWeight = FontWeight.SemiBold)
+        SettingsCard("DOWNLOAD OPTIONS", Icons.Rounded.CloudDownload) {
+            SettingsLabel("Streaming quality")
             ChoiceRow(listOf("Auto" to "Auto", "2160p" to "4K", "1080p" to "1080p", "720p" to "720p", "480p" to "480p", "360p" to "360p"), streamQuality, onStreamQualityChange)
-            Text("Default is 480p. A selected quality is used only when the source provides it.", color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(14.dp))
-            Text("Download quality", color = AppText, fontWeight = FontWeight.SemiBold)
+            SettingsLabel("Download quality")
             ChoiceRow(listOf("Original" to "Original", "1080p" to "1080p", "720p" to "720p", "480p" to "480p", "360p" to "360p"), downloadQuality, onDownloadQualityChange)
             Spacer(Modifier.height(12.dp))
-            Text("Speed preference  •  ${(speedBoost * 100).toInt()}%", color = AppText, fontWeight = FontWeight.SemiBold)
+            SettingsLabel("Download speed preference · ${(speedBoost * 100).toInt()}%")
             Slider(value = speedBoost, onValueChange = onSpeedBoostChange, valueRange = .5f..1.5f)
-            Text("Preference only — actual speed depends on your network and source server.", color = Muted, fontSize = 11.sp)
-            SettingToggle("Download on Wi-Fi only", "Avoid mobile data usage", wifiOnly, onWifiOnlyChange)
+            SettingToggle("Wi-Fi only", wifiOnly, onWifiOnlyChange)
         }
-        SettingsCard("PLAYER", "Viewing experience") {
-            SettingToggle("Auto-play next episode", "Continue to the next episode when available", autoPlay, onAutoPlayChange)
-            SettingToggle("Subtitles by default", "Enable subtitles when the source supports them", subtitles, onSubtitlesChange)
-            SettingToggle("Keep screen on while playing", "Prevent the display from sleeping during playback", keepScreenOn, onKeepScreenOnChange)
-            SettingToggle("Data saver", "Prefer lower data usage when supported", dataSaver, onDataSaverChange)
+        SettingsCard("PLAYER", Icons.Rounded.PlayArrow) {
+            SettingToggle("Auto-play next episode", autoPlay, onAutoPlayChange)
+            SettingToggle("Subtitles by default", subtitles, onSubtitlesChange)
+            SettingToggle("Keep screen on", keepScreenOn, onKeepScreenOnChange)
+            SettingToggle("Data saver", dataSaver, onDataSaverChange)
+            SettingToggle("Show playback progress", showPlaybackProgress, onShowPlaybackProgressChange)
         }
-        SettingsCard("MORE SETTINGS", "Extra controls") {
-            SettingToggle("Show playback progress", "Keep your viewing progress in Watch History", true, {})
-            SettingToggle("Confirm before clearing history", "Ask before removing viewing history", true, {})
-            SettingToggle("Open downloads over Wi-Fi", "Use Wi-Fi for large downloads", wifiOnly, onWifiOnlyChange)
-            SettingToggle("Use compact movie cards", "Show more titles in each row", false, {})
-            SettingToggle("Haptic feedback", "Small vibration on supported interactions", true, {})
+        SettingsCard("HISTORY & LIBRARY", Icons.Rounded.History) {
+            SettingToggle("Confirm before clearing history", confirmClearHistory, onConfirmClearHistoryChange)
+            SettingToggle("Compact movie cards", compactCards, onCompactCardsChange)
+            SettingToggle("Haptic feedback", hapticFeedback, onHapticFeedbackChange)
         }
-        OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), shape = RoundedCornerShape(13.dp)) {
-            Icon(Icons.Rounded.RestartAlt, null); Spacer(Modifier.width(8.dp)); Text("Reset all settings to default")
+        SettingsCard("APP", Icons.Rounded.Settings) {
+            TextButton(onClick = onReset) {
+                Icon(Icons.Rounded.RestartAlt, null, tint = Muted)
+                Spacer(Modifier.width(8.dp))
+                Text("Restore default settings", color = AppText)
+            }
         }
-        Text("Movie Lab • Personalization settings", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 20.dp))
+        Spacer(Modifier.height(18.dp))
     }
     if (customDialog) AlertDialog(
         onDismissRequest = { customDialog = false },
@@ -1153,15 +1252,24 @@ private fun SettingsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SettingsCard(kicker: String, title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsCard(kicker: String, icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
     Surface(color = if (appUiStyle == "Liquid Glass") Color.Transparent else Panel, shape = RoundedCornerShape(17.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 13.dp).then(if (appUiStyle == "Liquid Glass") glassMaterial(RoundedCornerShape(17.dp)) else Modifier)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(kicker, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text(title, color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp).then(if (appUiStyle == "Liquid Glass") glassMaterial(RoundedCornerShape(17.dp)) else Modifier)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 15.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = Muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(9.dp))
+                Text(kicker, color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
+            }
+            Spacer(Modifier.height(14.dp))
             content()
         }
     }
+}
+
+@Composable
+private fun SettingsLabel(text: String) {
+    Text(text, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1180,17 +1288,13 @@ private fun ChoiceRow(options: List<Pair<String, String>>, selected: String, onS
 }
 
 @Composable
-private fun SettingToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Muted, fontSize = 10.sp)
-        }
+private fun SettingToggle(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
-@Composable
 private fun EmptyTab(title: String, message: String) {
     Box(Modifier.fillMaxSize().padding(30.dp), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = AppText, fontSize = 23.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(8.dp)); Text(message, color = Muted)
