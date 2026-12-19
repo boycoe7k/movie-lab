@@ -23,7 +23,6 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -49,20 +48,31 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
@@ -88,8 +98,39 @@ import java.net.SocketTimeoutException
 
 private var appDarkMode by mutableStateOf(true)
 private val Bg: Color get() = if (appDarkMode) Color(0xFF101114) else Color(0xFFF5F6F8)
-private val Panel: Color get() = if (appDarkMode) Color(0xFF202126) else Color(0xFFFFFFFF)
-private val Accent = Color(0xFF25D69A)
+private val Panel: Color get() = when (appUiStyle) {
+    "Liquid Glass" -> if (appDarkMode) Color(0x873B4B55) else Color(0xA8FFFFFF)
+    "Blurry Glass" -> if (appDarkMode) Color(0xA8323C45) else Color(0xBFEFFFFFF)
+    "Neumorphism" -> if (appDarkMode) Color(0xFF1A1D22) else Color(0xFFE9EDF2)
+    "AMOLED" -> if (appDarkMode) Color(0xFF090A0C) else Color(0xFFFFFFFF)
+    else -> if (appDarkMode) Color(0xFF202126) else Color(0xFFFFFFFF)
+}
+private var appAccent = Color(0xFF25D69A)
+private val Accent: Color get() = appAccent
+private var appUiStyle by mutableStateOf("Classic")
+private var appEffect by mutableStateOf("None")
+private var appNavStyle by mutableStateOf("Floating")
+private var appSearchStyle by mutableStateOf("Rounded")
+private val palette = mapOf(
+    "Emerald" to Color(0xFF25D69A), "Sky blue" to Color(0xFF45B7F5),
+    "Yellow" to Color(0xFFFFC83D), "Red" to Color(0xFFFF5B67),
+    "Purple" to Color(0xFF9B7BFF), "Pink" to Color(0xFFFF78B7),
+    "Green" to Color(0xFF32C766), "Orange" to Color(0xFFFF9855), "Teal" to Color(0xFF27C5C0),
+    "Indigo" to Color(0xFF6574E8), "Lime" to Color(0xFF9CCB45)
+)
+private val GlassBrush: Brush
+    get() = if (appDarkMode) {
+        Brush.linearGradient(listOf(Color(0xB83B505B), Color(0x70303A49), Color(0x8A1C282F)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xEFFFFFFF), Color(0xA8E8F7F7), Color(0xB8DCEAF3)))
+    }
+private val GlassEdge: Color get() = if (appDarkMode) Color(0x66FFFFFF) else Color(0xBFFFFFFF)
+
+private fun glassMaterial(shape: RoundedCornerShape): Modifier =
+    Modifier.clip(shape)
+        .background(if (appUiStyle == "Liquid Glass") GlassBrush else Brush.linearGradient(listOf(Panel, Panel)))
+        .border(1.dp, if (appUiStyle == "Liquid Glass") GlassEdge else Muted.copy(alpha = .12f), shape)
+
 private val Muted: Color get() = if (appDarkMode) Color(0xFF9B9DA5) else Color(0xFF68707B)
 private val AppText: Color get() = if (appDarkMode) Color(0xFFF7F8FA) else Color(0xFF17191D)
 private val categories = listOf(
@@ -144,6 +185,32 @@ fun MovieLabApp() {
     val scope = rememberCoroutineScope()
     val systemDark = isSystemInDarkTheme()
     var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "system") ?: "system") }
+    var accentName by remember { mutableStateOf(prefs.getString("accent_name", "Emerald") ?: "Emerald") }
+    var customHex by remember { mutableStateOf(prefs.getString("custom_hex", "#25D69A") ?: "#25D69A") }
+    var uiStyle by remember { mutableStateOf(prefs.getString("ui_style", "Classic") ?: "Classic") }
+    var effect by remember { mutableStateOf(prefs.getString("effect", "None") ?: "None") }
+    var navStyle by remember { mutableStateOf(prefs.getString("nav_style", "Floating") ?: "Floating") }
+    var searchStyle by remember { mutableStateOf(prefs.getString("search_style", "Rounded") ?: "Rounded") }
+    var streamQuality by remember { mutableStateOf(prefs.getString("stream_quality", "480p") ?: "480p") }
+    var downloadQuality by remember { mutableStateOf(prefs.getString("download_quality", "Original") ?: "Original") }
+    var speedBoost by remember { mutableFloatStateOf(prefs.getFloat("speed_boost", 1f)) }
+    var wifiOnly by remember { mutableStateOf(prefs.getBoolean("wifi_only", false)) }
+    var autoPlay by remember { mutableStateOf(prefs.getBoolean("autoplay", true)) }
+    var subtitles by remember { mutableStateOf(prefs.getBoolean("subtitles", true)) }
+    var dataSaver by remember { mutableStateOf(prefs.getBoolean("data_saver", false)) }
+    var keepScreenOn by remember { mutableStateOf(prefs.getBoolean("keep_screen_on", true)) }
+    var history by remember { mutableStateOf<List<Movie>>(runCatching {
+        val arr = JSONArray(prefs.getString("watch_history", "[]"))
+        (0 until arr.length()).map { i -> arr.getJSONObject(i).let { o -> Movie(
+            id=o.optString("id"), title=o.optString("title"), poster=o.optString("poster"),
+            year=o.optString("year"), rating=o.optString("rating"), detailPath=o.optString("detailPath"),
+            type=o.optString("type","Movie"), genres=o.optString("genres")
+        ) } }
+    }.getOrDefault(emptyList())) }
+    LaunchedEffect(accentName, customHex, uiStyle, effect, navStyle, searchStyle) {
+        appAccent = if (accentName == "Custom") runCatching { Color(android.graphics.Color.parseColor(customHex)) }.getOrDefault(Color(0xFF25D69A)) else palette[accentName] ?: Color(0xFF25D69A)
+        appUiStyle = uiStyle; appEffect = effect; appNavStyle = navStyle; appSearchStyle = searchStyle
+    }
     LaunchedEffect(themeMode, systemDark) {
         appDarkMode = when (themeMode) {
             "dark" -> true
@@ -183,6 +250,16 @@ fun MovieLabApp() {
     fun toggleSaved(movie: Movie) {
         val next = if (watchlist.any { it.id == movie.id }) watchlist.filterNot { it.id == movie.id } else watchlist + movie
         persistWatchlist(next)
+    }
+    fun addHistory(movie: Movie) {
+        val next = (listOf(movie) + history.filterNot { it.id == movie.id }).take(40)
+        history = next
+        val arr = JSONArray()
+        next.forEach { m -> arr.put(org.json.JSONObject().apply {
+            put("id",m.id); put("title",m.title); put("poster",m.poster); put("year",m.year)
+            put("rating",m.rating); put("detailPath",m.detailPath); put("type",m.type); put("genres",m.genres)
+        }) }
+        prefs.edit().putString("watch_history", arr.toString()).apply()
     }
     fun loadHome() {
         selectedTab = 0; searching = false; query = ""; activeCategory = "All"; error = ""
@@ -269,8 +346,9 @@ fun MovieLabApp() {
                         Spacer(Modifier.width(10.dp))
                         Row(
                             Modifier.weight(1f).height(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Panel)
+                                .clip(RoundedCornerShape(if (appSearchStyle == "Pill") 40.dp else if (appSearchStyle == "Minimal") 5.dp else 14.dp))
+                                .background(if (appUiStyle == "Liquid Glass") GlassBrush else Brush.linearGradient(listOf(Panel, Panel)))
+                                .then(if (appUiStyle == "Liquid Glass") Modifier.border(1.dp, GlassEdge, RoundedCornerShape(if (appSearchStyle == "Pill") 40.dp else if (appSearchStyle == "Minimal") 5.dp else 14.dp)) else Modifier)
                                 .padding(start = 12.dp, end = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -336,24 +414,61 @@ fun MovieLabApp() {
                             onRetry = { if (searching) runSearch() else loadHome() }
                         )
                         searching -> Column {
-                            SearchResults(movies, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
+                            SearchResults(movies, onSelect = { addHistory(it); selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                         else -> Column {
-                            HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
+                            HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { addHistory(it); selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                     }
-                    1 -> WatchlistScreen(watchlist, onSelect = { selected = it }, onRemove = { toggleSaved(it) })
+                    1 -> WatchlistScreen(watchlist, onSelect = { addHistory(it); selected = it }, onRemove = { toggleSaved(it) })
                     2 -> ShortsScreen()
                     3 -> DownloadsScreen()
-                    else -> SettingsScreen(themeMode = themeMode, onThemeChange = { mode ->
-                        themeMode = mode
-                        prefs.edit().putString("theme_mode", mode).apply()
-                        appDarkMode = when (mode) { "dark" -> true; "light" -> false; else -> systemDark }
+                    4 -> MeScreen(
+                        watchlistCount = watchlist.size,
+                        history = history,
+                        onOpenSettings = { selectedTab = 5 },
+                        onOpenList = { selectedTab = 1 },
+                        onOpenHistory = { selectedTab = 6; },
+                        onSelectMovie = { addHistory(it); selected = it }
+                    )
+                    5 -> SettingsScreen(
+                        themeMode = themeMode, accentName = accentName, customHex = customHex,
+                        uiStyle = uiStyle, effect = effect, navStyle = navStyle, searchStyle = searchStyle,
+                        streamQuality = streamQuality, downloadQuality = downloadQuality, speedBoost = speedBoost,
+                        wifiOnly = wifiOnly, autoPlay = autoPlay, subtitles = subtitles, dataSaver = dataSaver,
+                        keepScreenOn = keepScreenOn,
+                        onBack = { selectedTab = 4 },
+                        onThemeChange = { themeMode = it; prefs.edit().putString("theme_mode", it).apply(); appDarkMode = when(it) { "dark" -> true; "light" -> false; else -> systemDark } },
+                        onAccentChange = { accentName = it; prefs.edit().putString("accent_name",it).apply() },
+                        onCustomHexChange = { customHex = it; accentName = "Custom"; prefs.edit().putString("custom_hex",it).putString("accent_name","Custom").apply() },
+                        onUiStyleChange = { uiStyle = it; prefs.edit().putString("ui_style",it).apply() },
+                        onEffectChange = { effect = it; prefs.edit().putString("effect",it).apply() },
+                        onNavStyleChange = { navStyle = it; prefs.edit().putString("nav_style",it).apply() },
+                        onSearchStyleChange = { searchStyle = it; prefs.edit().putString("search_style",it).apply() },
+                        onStreamQualityChange = { streamQuality = it; prefs.edit().putString("stream_quality",it).apply() },
+                        onDownloadQualityChange = { downloadQuality = it; prefs.edit().putString("download_quality",it).apply() },
+                        onSpeedBoostChange = { speedBoost = it; prefs.edit().putFloat("speed_boost",it).apply() },
+                        onWifiOnlyChange = { wifiOnly = it; prefs.edit().putBoolean("wifi_only",it).apply() },
+                        onAutoPlayChange = { autoPlay = it; prefs.edit().putBoolean("autoplay",it).apply() },
+                        onSubtitlesChange = { subtitles = it; prefs.edit().putBoolean("subtitles",it).apply() },
+                        onDataSaverChange = { dataSaver = it; prefs.edit().putBoolean("data_saver",it).apply() },
+                        onKeepScreenOnChange = { keepScreenOn = it; prefs.edit().putBoolean("keep_screen_on",it).apply() },
+                        onReset = {
+                            prefs.edit().clear().apply()
+                            themeMode = "system"; accentName = "Emerald"; customHex = "#25D69A"
+                            uiStyle = "Classic"; effect = "None"; navStyle = "Floating"; searchStyle = "Rounded"
+                            streamQuality = "480p"; downloadQuality = "Original"; speedBoost = 1f
+                            wifiOnly = false; autoPlay = true; subtitles = true; dataSaver = false; keepScreenOn = true
+                        }
+                    )
+                    6 -> HistoryScreen(history, onSelect = { addHistory(it); selected = it }, onClear = {
+                        history = emptyList(); prefs.edit().remove("watch_history").apply()
                     })
                 }
             }
+            AmbientEffectLayer()
             FloatingBottomNav(
-                selectedTab,
+                if (selectedTab >= 4) 4 else selectedTab,
                 onSelect = { tab ->
                     selectedTab = tab
                     if (tab == 0 && searching) loadHome()
@@ -369,7 +484,7 @@ fun MovieLabApp() {
                 saved = watchlist.any { it.id == movie.id },
                 onBack = { selected = null },
                 onSave = { toggleSaved(movie) },
-                onSelect = { selected = it },
+                onSelect = { addHistory(it); selected = it },
                 onPlay = { uri, title -> playingUri = uri; playingTitle = title }
             )
         }
@@ -385,10 +500,11 @@ private fun FloatingBottomNav(selected: Int, onSelect: (Int) -> Unit, modifier: 
     Row(
         modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .shadow(14.dp, RoundedCornerShape(40.dp), clip = false)
-            .clip(RoundedCornerShape(40.dp))
-            .background(Panel)
+            .height(if (appNavStyle == "Compact") 54.dp else if (appNavStyle == "Normal") 72.dp else 64.dp)
+            .shadow(if (appUiStyle == "Neumorphism") 8.dp else 14.dp, RoundedCornerShape(if (appNavStyle == "Normal") 18.dp else 40.dp), clip = false)
+            .clip(RoundedCornerShape(if (appNavStyle == "Normal") 18.dp else 40.dp))
+            .background(if (appUiStyle == "Liquid Glass" || appNavStyle == "Glass") GlassBrush else Brush.linearGradient(listOf(Panel, Panel)))
+            .border(1.dp, if (appUiStyle == "Liquid Glass" || appNavStyle == "Glass") GlassEdge else Muted.copy(alpha = .12f), RoundedCornerShape(if (appNavStyle == "Normal") 18.dp else 40.dp))
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
@@ -865,55 +981,214 @@ private fun friendlyNetworkError(error: Throwable): String {
 }
 
 @Composable
-private fun SettingsScreen(themeMode: String, onThemeChange: (String) -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 22.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Text("My Movie Lab", color = AppText, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Make the app feel right for you.", color = Muted, fontSize = 14.sp)
-        Surface(
-            color = Panel,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(18.dp)) {
-                Text("APPEARANCE", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(7.dp))
-                Text("Theme", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Choose how Movie Lab looks.", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                        .background(if (appDarkMode) Color(0xFF14161A) else Color(0xFFE9EBEF))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, label) ->
-                        val selected = themeMode == value
-                        Box(
-                            Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
-                                .background(if (selected) Accent else Color.Transparent)
-                                .clickable { onThemeChange(value) }
-                                .padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                label,
-                                color = if (selected) Color(0xFF063B2B) else AppText,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            )
+
+@Composable
+private fun MeScreen(
+    watchlistCount: Int,
+    history: List<Movie>,
+    onOpenSettings: () -> Unit,
+    onOpenList: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onSelectMovie: (Movie) -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp)) {
+        Text("Me", color = AppText, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Your Movie Lab space", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp, bottom = 22.dp))
+        Surface(color = if (appUiStyle == "Liquid Glass") Color.Transparent else Panel, shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().then(if (appUiStyle == "Liquid Glass") glassMaterial(RoundedCornerShape(16.dp)) else Modifier)) {
+            Column(Modifier.padding(horizontal = 18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.List, null, tint = Accent, modifier = Modifier.size(25.dp))
+                    Spacer(Modifier.width(13.dp))
+                    Text("My List", color = AppText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("$watchlistCount", color = Muted)
+                    Text("  ›", color = Muted, fontSize = 24.sp, modifier = Modifier.clickable { onOpenList() })
+                }
+                HorizontalDivider(color = Muted.copy(alpha = .16f))
+                Row(Modifier.fillMaxWidth().padding(vertical = 18.dp).clickable { onOpenHistory() }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.History, null, tint = Accent, modifier = Modifier.size(25.dp))
+                    Spacer(Modifier.width(13.dp))
+                    Text("Watch History", color = AppText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("›", color = Muted, fontSize = 24.sp)
+                }
+                if (history.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                        items(history.take(8)) { movie ->
+                            Column(Modifier.width(112.dp).clickable { onSelectMovie(movie) }) {
+                                AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                                Text(movie.title, color = AppText, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
             }
         }
-        Text("Movie Lab • Version 1.5.0", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(14.dp))
+        Surface(color = if (appUiStyle == "Liquid Glass") Color.Transparent else Panel, shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().then(if (appUiStyle == "Liquid Glass") glassMaterial(RoundedCornerShape(16.dp)) else Modifier).clickable { onOpenSettings() }) {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Settings, null, tint = Accent, modifier = Modifier.size(25.dp))
+                Spacer(Modifier.width(13.dp))
+                Text("Settings", color = AppText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("›", color = Muted, fontSize = 24.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("MOVIE LAB  •  PERSONAL MEDIA SPACE", color = Muted, fontSize = 10.sp, letterSpacing = 1.1.sp, modifier = Modifier.padding(5.dp))
     }
 }
 
 @Composable
+private fun HistoryScreen(items: List<Movie>, onSelect: (Movie) -> Unit, onClear: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Watch History", color = AppText, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClear, enabled = items.isNotEmpty()) { Text("Clear", color = Accent) }
+        }
+        if (items.isEmpty()) EmptyTab("No watch history yet", "Movies and shows you open will appear here.")
+        else LazyVerticalGrid(columns = GridCells.Fixed(3), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(items) { movie ->
+                Column(Modifier.clickable { onSelect(movie) }) {
+                    AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.fillMaxWidth().aspectRatio(.68f).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                    Text(movie.title, color = AppText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsScreen(
+    themeMode: String, accentName: String, customHex: String, uiStyle: String, effect: String,
+    navStyle: String, searchStyle: String, streamQuality: String, downloadQuality: String,
+    speedBoost: Float, wifiOnly: Boolean, autoPlay: Boolean, subtitles: Boolean, dataSaver: Boolean,
+    keepScreenOn: Boolean, onBack: () -> Unit, onThemeChange: (String) -> Unit,
+    onAccentChange: (String) -> Unit, onCustomHexChange: (String) -> Unit,
+    onUiStyleChange: (String) -> Unit, onEffectChange: (String) -> Unit,
+    onNavStyleChange: (String) -> Unit, onSearchStyleChange: (String) -> Unit,
+    onStreamQualityChange: (String) -> Unit, onDownloadQualityChange: (String) -> Unit,
+    onSpeedBoostChange: (Float) -> Unit, onWifiOnlyChange: (Boolean) -> Unit,
+    onAutoPlayChange: (Boolean) -> Unit, onSubtitlesChange: (Boolean) -> Unit,
+    onDataSaverChange: (Boolean) -> Unit, onKeepScreenOnChange: (Boolean) -> Unit,
+    onReset: () -> Unit
+) {
+    var customDialog by remember { mutableStateOf(false) }
+    var customInput by remember(customHex) { mutableStateOf(customHex) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Settings", color = AppText, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("Done", color = Accent) }
+        }
+        Text("Make Movie Lab yours.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 18.dp))
+        SettingsCard("PERSONALIZATION", "Theme & colour") {
+            Text("App theme", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("system" to "System", "light" to "Light", "dark" to "Dark"), themeMode, onThemeChange)
+            Spacer(Modifier.height(15.dp))
+            Text("Accent colour", color = AppText, fontWeight = FontWeight.SemiBold)
+            val colors = listOf("Emerald", "Sky blue", "Yellow", "Green", "Red", "Purple", "Pink", "Orange", "Teal", "Indigo", "Lime")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                colors.forEach { name ->
+                    val c = palette[name] ?: Color(0xFF25D69A)
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(c).clickable { onAccentChange(if (name == "Green") "Emerald" else name) }, contentAlignment = Alignment.Center) {
+                        if (accentName == name || (name == "Green" && accentName == "Emerald")) Text("✓", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+                OutlinedButton(onClick = { customDialog = true }) { Text("Custom +") }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("Interface style", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("Classic" to "Classic", "Liquid Glass" to "Liquid glass", "Neumorphism" to "Neumorphism", "Blurry Glass" to "Blur glass", "Minimal" to "Minimal", "AMOLED" to "AMOLED", "Aurora" to "Aurora", "Gradient" to "Gradient"), uiStyle, onUiStyleChange)
+            Text("Liquid Glass adds layered translucency, reflective edges and soft highlights across cards, search and navigation.", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(14.dp))
+            Text("Ambient effects", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("None" to "Off", "Snow" to "Snow", "Flowers" to "Flowers", "Stars" to "Stars", "Bubbles" to "Bubbles", "Rain" to "Rain"), effect, onEffectChange)
+            Spacer(Modifier.height(14.dp))
+            Text("Bottom navigation", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("Floating" to "Floating", "Normal" to "Normal", "Compact" to "Compact", "Glass" to "Glass"), navStyle, onNavStyleChange)
+            Spacer(Modifier.height(14.dp))
+            Text("Search bar", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("Rounded" to "Rounded", "Pill" to "Pill", "Outlined" to "Outlined", "Minimal" to "Minimal"), searchStyle, onSearchStyleChange)
+        }
+        SettingsCard("DOWNLOAD OPTIONS", "Playback & downloads") {
+            Text("Default streaming quality", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("Auto" to "Auto", "2160p" to "4K", "1080p" to "1080p", "720p" to "720p", "480p" to "480p", "360p" to "360p"), streamQuality, onStreamQualityChange)
+            Text("Default is 480p. A selected quality is used only when the source provides it.", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(14.dp))
+            Text("Download quality", color = AppText, fontWeight = FontWeight.SemiBold)
+            ChoiceRow(listOf("Original" to "Original", "1080p" to "1080p", "720p" to "720p", "480p" to "480p", "360p" to "360p"), downloadQuality, onDownloadQualityChange)
+            Spacer(Modifier.height(12.dp))
+            Text("Speed preference  •  ${(speedBoost * 100).toInt()}%", color = AppText, fontWeight = FontWeight.SemiBold)
+            Slider(value = speedBoost, onValueChange = onSpeedBoostChange, valueRange = .5f..1.5f)
+            Text("Preference only — actual speed depends on your network and source server.", color = Muted, fontSize = 11.sp)
+            SettingToggle("Download on Wi-Fi only", "Avoid mobile data usage", wifiOnly, onWifiOnlyChange)
+        }
+        SettingsCard("PLAYER", "Viewing experience") {
+            SettingToggle("Auto-play next episode", "Continue to the next episode when available", autoPlay, onAutoPlayChange)
+            SettingToggle("Subtitles by default", "Enable subtitles when the source supports them", subtitles, onSubtitlesChange)
+            SettingToggle("Keep screen on while playing", "Prevent the display from sleeping during playback", keepScreenOn, onKeepScreenOnChange)
+            SettingToggle("Data saver", "Prefer lower data usage when supported", dataSaver, onDataSaverChange)
+        }
+        SettingsCard("MORE SETTINGS", "Extra controls") {
+            SettingToggle("Show playback progress", "Keep your viewing progress in Watch History", true, {})
+            SettingToggle("Confirm before clearing history", "Ask before removing viewing history", true, {})
+            SettingToggle("Open downloads over Wi-Fi", "Use Wi-Fi for large downloads", wifiOnly, onWifiOnlyChange)
+            SettingToggle("Use compact movie cards", "Show more titles in each row", false, {})
+            SettingToggle("Haptic feedback", "Small vibration on supported interactions", true, {})
+        }
+        OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), shape = RoundedCornerShape(13.dp)) {
+            Icon(Icons.Rounded.RestartAlt, null); Spacer(Modifier.width(8.dp)); Text("Reset all settings to default")
+        }
+        Text("Movie Lab • Personalization settings", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 20.dp))
+    }
+    if (customDialog) AlertDialog(
+        onDismissRequest = { customDialog = false },
+        title = { Text("Custom accent colour") },
+        text = { OutlinedTextField(value = customInput, onValueChange = { customInput = it }, label = { Text("Hex colour") }, placeholder = { Text("#25D69A") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { onCustomHexChange(customInput); customDialog = false }) { Text("Apply") } },
+        dismissButton = { TextButton(onClick = { customDialog = false }) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsCard(kicker: String, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = if (appUiStyle == "Liquid Glass") Color.Transparent else Panel, shape = RoundedCornerShape(17.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 13.dp).then(if (appUiStyle == "Liquid Glass") glassMaterial(RoundedCornerShape(17.dp)) else Modifier)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(kicker, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text(title, color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            content()
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChoiceRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 8.dp)) {
+        options.forEach { (value, label) ->
+            val active = selected == value
+            Surface(color = if (active) Accent.copy(alpha = .2f) else Bg, shape = RoundedCornerShape(9.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Muted.copy(alpha = .18f)),
+                modifier = Modifier.clickable { onSelect(value) }) {
+                Text(label, color = if (active) Accent else AppText, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 10.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
 private fun EmptyTab(title: String, message: String) {
     Box(Modifier.fillMaxSize().padding(30.dp), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = AppText, fontSize = 23.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(8.dp)); Text(message, color = Muted)
@@ -1236,5 +1511,25 @@ private fun DetailTag(label: String) {
     Surface(color = Color(0xB5222429), shape = RoundedCornerShape(8.dp)) {
         Text(label, color = Color(0xFFE6E7EA), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
+    }
+}
+@Composable
+private fun AmbientEffectLayer() {
+    if (appEffect == "None") return
+    val glyph = when (appEffect) { "Snow" -> "❄"; "Flowers" -> "✿"; "Stars" -> "✦"; "Bubbles" -> "○"; else -> "·" }
+    val tint = when (appEffect) { "Snow" -> Color(0xFFBFE8FF); "Flowers" -> Color(0xFFFF91C6); "Stars" -> Color(0xFFFFD66E); "Bubbles" -> Color(0xFF8ADCF4); else -> Color(0xFF9AB8D0) }
+    val transition = rememberInfiniteTransition(label = "ambient")
+    Box(Modifier.fillMaxSize()) {
+        repeat(9) { i ->
+            val y by transition.animateFloat(
+                initialValue = -40f - i * 83f,
+                targetValue = 1050f + i * 20f,
+                animationSpec = infiniteRepeatable(tween(durationMillis = 9000 + i * 850, easing = LinearEasing), RepeatMode.Restart),
+                label = "particle$i"
+            )
+            val x = ((i * 41 + 13) % 97)
+            Text(glyph, color = tint.copy(alpha = .42f), fontSize = if (i % 3 == 0) 19.sp else 13.sp,
+                modifier = Modifier.offset(x = (x * 3.7).dp, y = y.dp))
+        }
     }
 }

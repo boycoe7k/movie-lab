@@ -11,8 +11,8 @@ android {
         applicationId = "com.movielab.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "2.5.0"
+        versionCode = 17
+        versionName = "2.7.0"
     }
     buildFeatures { compose = true }
     compileOptions {

@@ -41,3 +41,25 @@ Build using the included GitHub Actions workflow.
 - Added Android share-sheet sending and a Movie Lab receive target for shared video files.
 - Added Android 13+ notification permission request when opening Downloads.
 - Added Media3 ExoPlayer dependencies.
+
+
+## Movie Lab 2.6 — Me & Personalization
+
+- Rebuilt the Me page around My List, Watch History and Settings.
+- Watch History is stored locally and keeps the latest 40 opened titles.
+- Personalization includes system/light/dark theme, a multi-colour accent palette and custom hex colour.
+- UI styles: Classic, Liquid Glass, Neumorphism, Blurry Glass, Minimal, AMOLED, Aurora and Gradient.
+- Ambient effects: Snow, Flowers, Stars, Bubbles and Rain.
+- Bottom navigation and search-bar style selectors.
+- Download preferences: streaming quality defaults to 480p, download quality, Wi-Fi-only and a speed preference.
+- Player preferences: auto-play, subtitles, keep-screen-on and data saver.
+- Reset all settings restores the defaults.
+
+Note: quality and speed preferences are applied only where the media source/download implementation supports them. The speed control is a preference and cannot exceed the network or server's actual throughput. Glass/blur appearance varies with device and Android rendering support.
+
+
+## 2.7 Liquid Glass polish
+- Added layered translucent gradients and reflective edge treatment.
+- Applied Liquid Glass material to bottom navigation, search, settings cards and Me page cards.
+- Other UI styles and the default Classic appearance remain unchanged.
+- Uses Compose gradients and borders rather than unsupported system-wide backdrop blur.
