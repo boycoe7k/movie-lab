@@ -1,4 +1,10 @@
 package com.movielab.app
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 
 import android.os.Bundle
 
@@ -139,10 +145,9 @@ private fun glassMaterial(shape: RoundedCornerShape): Modifier =
 private val Muted: Color get() = if (appDarkMode) Color(0xFF9B9DA5) else Color(0xFF68707B)
 private val AppText: Color get() = if (appDarkMode) Color(0xFFF7F8FA) else Color(0xFF17191D)
 private val categories = listOf(
-    "All", "Movies", "TV", "Action", "Horror", "Anime", "Classic Anime",
-    "Cartoons", "K-Drama", "C-Drama", "SA Drama", "Romance", "Comedy",
-    "Thriller", "Sci-Fi", "Documentary", "Short Drama", "Black Shows",
-    "Christmas Movies", "New Releases", "Trending"
+    "All", "Movies", "Live", "Trending", "TV", "Action", "Horror", "Anime",
+    "Cartoons", "K-Drama", "Comedy", "Thriller", "Romance", "Sci-Fi", "Documentary",
+    "C-Drama", "SA Drama", "Short Drama", "Classic Anime", "Black Shows", "Christmas Movies", "New Releases"
 )
 
 class MainActivity : ComponentActivity() {
@@ -385,30 +390,6 @@ fun MovieLabApp() {
                                     Icon(Icons.Rounded.Close, "Clear search", tint = Muted, modifier = Modifier.size(17.dp))
                                 }
                             }
-                            IconButton(
-                                onClick = { if (query.isNotBlank()) runSearch() else activeCategory = "All" },
-                                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Accent)
-                            ) {
-                                Icon(Icons.Rounded.Tune, "Search", tint = Color(0xFF063B2B), modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                    if (!searching) {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            listOf("● LIVE", "Trending", "Movies", "TV").forEachIndexed { i, label ->
-                                Text(
-                                    label,
-                                    color = if (i == 1) AppText else if (i == 0) Accent else Muted,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (i == 1) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(end = 23.dp).clickable {
-                                        activeCategory = when (i) { 2 -> "Movies"; 3 -> "TV"; else -> "All" }
-                                    }
-                                )
-                            }
                         }
                     }
                 }
@@ -597,7 +578,7 @@ private fun HomeFeed(
     val filtered = when (category) {
         "Movies" -> movies.filter { it.type.equals("Movie", true) }
         "TV" -> movies.filter { it.type.contains("series", true) || it.type.contains("tv", true) }
-        "All", "Trending" -> movies
+        "All", "Trending", "Live" -> movies
         "New Releases" -> movies.sortedByDescending { it.year }.take(18)
         else -> movies.filter { movie ->
             val text = "${movie.title} ${movie.genres} ${movie.type}".lowercase()
@@ -622,26 +603,8 @@ private fun HomeFeed(
         contentPadding = PaddingValues(bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item {
-            LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(categories) { item ->
-                    val active = item == category
-                    Text(
-                        item,
-                        color = if (active) Color(0xFF062E22) else AppText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clip(CircleShape)
-                            .background(if (active) Accent else Panel)
-                            .clickable { onCategory(item) }
-                            .padding(horizontal = 14.dp, vertical = 9.dp)
-                    )
-                }
-            }
-        }
-
+        item { HeroCarousel(movies.take(8), category, onCategory, onSelect) }
         if (category == "All") {
-            item { HeroCarousel(movies.take(8), onSelect) }
             item { MovieSection("Trending Now", movies.take(14), onSelect, watchlist, onSave, landscape = true) }
             item { MovieSection("Popular Series", series.take(18), onSelect, watchlist, onSave) }
             item { MovieSection("Popular Movies", films.take(18), onSelect, watchlist, onSave) }
@@ -683,28 +646,119 @@ private fun HomeFeed(
 }
 
 @Composable
-private fun HeroCarousel(movies: List<Movie>, onSelect: (Movie) -> Unit) {
+private fun HeroCarousel(
+    movies: List<Movie>,
+    category: String,
+    onCategory: (String) -> Unit,
+    onSelect: (Movie) -> Unit
+) {
     if (movies.isEmpty()) return
     var current by remember(movies) { mutableIntStateOf(0) }
+
     LaunchedEffect(movies) {
         while (true) {
             kotlinx.coroutines.delay(5000)
             current = (current + 1) % movies.size
         }
     }
-    val movie = movies[current]
-    Box(Modifier.fillMaxWidth().height(390.dp).clickable { onSelect(movie) }) {
-        AsyncImage(model = movie.poster, contentDescription = movie.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-            Text("FEATURED", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-            Text(movie.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(movie.type, color = Color.White.copy(alpha = .85f), fontSize = 13.sp)
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                movies.take(8).forEachIndexed { index, _ ->
-                    Box(Modifier.size(if (index == current) 18.dp else 6.dp, 6.dp).clip(CircleShape)
-                        .background(if (index == current) Accent else Color.White.copy(alpha = .55f)))
+
+    Box(Modifier.fillMaxWidth().height(430.dp)) {
+        AnimatedContent(
+            targetState = current,
+            transitionSpec = {
+                (slideInHorizontally(initialOffsetX = { it }) + fadeIn())
+                    .togetherWith(slideOutHorizontally(targetOffsetX = { -it }) + fadeOut())
+            },
+            label = "featured_movie_carousel"
+        ) { index ->
+            val movie = movies[index]
+            Box(Modifier.fillMaxSize().clickable { onSelect(movie) }) {
+                AsyncImage(
+                    model = movie.poster,
+                    contentDescription = movie.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        0f to Color(0x55000000),
+                        0.35f to Color.Transparent,
+                        0.62f to Color(0x44000000),
+                        1f to Color(0xEE08090D)
+                    )
+                ))
+            }
+        }
+
+        // One unified category strip sits over the artwork, like the supplied reference.
+        LazyRow(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 13.dp),
+            contentPadding = PaddingValues(horizontal = 15.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp)
+        ) {
+            items(categories) { item ->
+                val active = item == category
+                Text(
+                    item,
+                    color = if (active) Color.White else Color.White.copy(alpha = .76f),
+                    fontSize = 14.sp,
+                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                    modifier = Modifier.clickable { onCategory(item) }.padding(vertical = 7.dp)
+                )
+            }
+        }
+
+        val activeMovie = movies[current]
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC090A0D))))
+                .padding(start = 18.dp, end = 18.dp, top = 36.dp, bottom = 12.dp)
+        ) {
+            Text(activeMovie.title, color = Color.White, fontSize = 22.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOf(activeMovie.type, activeMovie.year.toString(), activeMovie.genres)
+                    .filter { it.isNotBlank() && it != "0" }.joinToString("  •  "),
+                color = Color.White.copy(alpha = .82f), fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(movies) { movie ->
+                    Row(
+                        Modifier.width(245.dp).height(88.dp).clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xAA25272C)).clickable { onSelect(movie) }
+                            .padding(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AsyncImage(
+                            model = movie.poster, contentDescription = movie.title,
+                            modifier = Modifier.width(62.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(movie.title, color = Color.White, fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(4.dp))
+                            Text(listOf(movie.type, movie.year.toString(), movie.genres)
+                                .filter { it.isNotBlank() && it != "0" }.joinToString("  •  "),
+                                color = Color.White.copy(alpha = .72f), fontSize = 10.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(23.dp))
+                    }
                 }
+            }
+        }
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 113.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            movies.forEachIndexed { index, _ ->
+                Box(Modifier.size(if (index == current) 18.dp else 6.dp, 6.dp)
+                    .clip(CircleShape)
+                    .background(if (index == current) Accent else Color.White.copy(alpha = .65f)))
             }
         }
     }
