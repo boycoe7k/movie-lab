@@ -63,3 +63,12 @@ Note: quality and speed preferences are applied only where the media source/down
 - Applied Liquid Glass material to bottom navigation, search, settings cards and Me page cards.
 - Other UI styles and the default Classic appearance remain unchanged.
 - Uses Compose gradients and borders rather than unsupported system-wide backdrop blur.
+
+
+## Movie Lab 2.9.2 — Cinematic Home Layout
+- Moved the single unified category navigation onto the top of the featured hero artwork.
+- Preserved the requested category order: All, Movies, Live, Trending, TV, Action, Horror, Anime, Cartoons, K-Drama, Comedy, Thriller, Romance, Sci-Fi, Documentary, More.
+- More expands additional categories in a second overlay row.
+- Kept the compact search header and existing bottom navigation implementation unchanged.
+- Reworked the featured hero into a cinematic background with title/metadata, carousel indicators and a horizontal featured-title card strip integrated at the bottom.
+- Retained metadata-driven vertical shelves; genre shelves with no matching catalogue titles remain hidden.

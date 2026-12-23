@@ -598,46 +598,13 @@ private fun HomeFeed(
     val series = filtered.filter { it.type.contains("series", true) || it.type.contains("tv", true) }
     val films = filtered.filterNot { it in series }
 
-    var showMoreCategories by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item {
-            LazyRow(
-                Modifier.fillMaxWidth().padding(top = 5.dp),
-                contentPadding = PaddingValues(horizontal = 17.dp),
-                horizontalArrangement = Arrangement.spacedBy(23.dp)
-            ) {
-                items(categories) { item ->
-                    val active = item == category || (item == "More" && showMoreCategories)
-                    Text(
-                        item,
-                        color = if (active) Accent else AppText.copy(alpha = .78f),
-                        fontSize = 14.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        modifier = Modifier.clickable {
-                            if (item == "More") showMoreCategories = !showMoreCategories
-                            else { showMoreCategories = false; onCategory(item) }
-                        }.padding(vertical = 9.dp)
-                    )
-                }
-            }
-            if (showMoreCategories) {
-                LazyRow(
-                    Modifier.fillMaxWidth().padding(top = 1.dp),
-                    contentPadding = PaddingValues(horizontal = 17.dp),
-                    horizontalArrangement = Arrangement.spacedBy(19.dp)
-                ) {
-                    items(extraCategories) { item ->
-                        Text(item, color = if (item == category) Accent else Muted,
-                            fontSize = 12.sp, modifier = Modifier.clickable { onCategory(item); showMoreCategories = false }.padding(vertical = 5.dp))
-                    }
-                }
-            }
-        }
-        item { HeroCarousel(movies.take(8), onSelect) }
+        // The category navigation is rendered over the hero artwork, not in a separate strip.
+        item { HeroCarousel(movies.take(8), category, onCategory, onSelect) }
         if (category == "All") {
             item { MovieSection("Trending Now", movies.take(14), onSelect, watchlist, onSave, landscape = true) }
             item { MovieSection("Popular Series", series.take(18), onSelect, watchlist, onSave) }
@@ -690,10 +657,13 @@ private fun HomeFeed(
 @Composable
 private fun HeroCarousel(
     movies: List<Movie>,
+    category: String,
+    onCategory: (String) -> Unit,
     onSelect: (Movie) -> Unit
 ) {
     if (movies.isEmpty()) return
     var current by remember(movies) { mutableIntStateOf(0) }
+    var showMoreCategories by remember { mutableStateOf(false) }
 
     LaunchedEffect(movies) {
         while (true) {
@@ -702,7 +672,7 @@ private fun HeroCarousel(
         }
     }
 
-    Box(Modifier.fillMaxWidth().height(420.dp)) {
+    Box(Modifier.fillMaxWidth().height(405.dp).background(Color(0xFF08090D))) {
         AnimatedContent(
             targetState = current,
             transitionSpec = {
@@ -721,20 +691,56 @@ private fun HeroCarousel(
                 )
                 Box(Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to Color(0x55000000),
-                        0.35f to Color.Transparent,
-                        0.62f to Color(0x44000000),
-                        1f to Color(0xEE08090D)
+                        0f to Color(0x77000000),
+                        0.18f to Color(0x22000000),
+                        0.48f to Color(0x18000000),
+                        0.68f to Color(0x99000000),
+                        1f to Color(0xFF08090D)
                     )
                 ))
+            }
+        }
+
+        // Single text-style category row, directly over the hero image.
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            LazyRow(
+                Modifier.fillMaxWidth().background(Color(0x44000000)).padding(top = 4.dp, bottom = 3.dp),
+                contentPadding = PaddingValues(horizontal = 17.dp),
+                horizontalArrangement = Arrangement.spacedBy(23.dp)
+            ) {
+                items(categories) { item ->
+                    val active = item == category || (item == "More" && showMoreCategories)
+                    Text(
+                        item,
+                        color = if (active) Accent else Color.White.copy(alpha = .92f),
+                        fontSize = 14.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.clickable {
+                            if (item == "More") showMoreCategories = !showMoreCategories
+                            else { showMoreCategories = false; onCategory(item) }
+                        }.padding(vertical = 10.dp)
+                    )
+                }
+            }
+            if (showMoreCategories) {
+                LazyRow(
+                    Modifier.fillMaxWidth().background(Color(0xAA08090D)).padding(vertical = 5.dp),
+                    contentPadding = PaddingValues(horizontal = 17.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    items(extraCategories) { item ->
+                        Text(item, color = if (item == category) Accent else Color.White.copy(alpha = .82f),
+                            fontSize = 12.sp, modifier = Modifier.clickable { onCategory(item); showMoreCategories = false }.padding(vertical = 4.dp))
+                    }
+                }
             }
         }
 
         val activeMovie = movies[current]
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF208090D))))
-                .padding(start = 14.dp, end = 14.dp, top = 46.dp, bottom = 12.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD908090D), Color(0xFF08090D))))
+                .padding(start = 14.dp, end = 14.dp, top = 38.dp, bottom = 10.dp)
         ) {
             Text("FEATURED", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
             Text(activeMovie.title, color = Color.White, fontSize = 21.sp,
@@ -742,16 +748,22 @@ private fun HeroCarousel(
             Text(
                 listOf(activeMovie.type, activeMovie.year.toString(), activeMovie.genres)
                     .filter { it.isNotBlank() && it != "0" }.joinToString("  •  "),
-                color = Color.White.copy(alpha = .82f), fontSize = 12.sp, maxLines = 1,
+                color = Color.White.copy(alpha = .84f), fontSize = 12.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 7.dp), horizontalArrangement = Arrangement.End) {
+                movies.forEachIndexed { index, _ ->
+                    Box(Modifier.padding(start = 4.dp).size(if (index == current) 18.dp else 6.dp, 6.dp)
+                        .clip(CircleShape)
+                        .background(if (index == current) Accent else Color.White.copy(alpha = .7f)))
+                }
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(movies) { movie ->
                     Row(
-                        Modifier.width(235.dp).height(82.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xCC25272C)).border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(10.dp)).clickable { onSelect(movie) }
-                            .padding(6.dp),
+                        Modifier.width(220.dp).height(78.dp).clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xD925272C)).border(1.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(10.dp))
+                            .clickable { onSelect(movie) }.padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
@@ -761,27 +773,17 @@ private fun HeroCarousel(
                         )
                         Spacer(Modifier.width(9.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(movie.title, color = Color.White, fontSize = 13.sp,
+                            Text(movie.title, color = Color.White, fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(3.dp))
                             Text(listOf(movie.type, movie.year.toString(), movie.genres)
                                 .filter { it.isNotBlank() && it != "0" }.joinToString("  •  "),
-                                color = Color.White.copy(alpha = .72f), fontSize = 10.sp,
+                                color = Color.White.copy(alpha = .72f), fontSize = 9.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(23.dp))
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Accent, modifier = Modifier.size(22.dp))
                     }
                 }
-            }
-        }
-        Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 107.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            movies.forEachIndexed { index, _ ->
-                Box(Modifier.size(if (index == current) 18.dp else 6.dp, 6.dp)
-                    .clip(CircleShape)
-                    .background(if (index == current) Accent else Color.White.copy(alpha = .65f)))
             }
         }
     }
