@@ -346,13 +346,17 @@ fun MovieLabApp() {
             Column(
                 Modifier.fillMaxSize()
                     .then(if (selectedTab == 0) Modifier else Modifier.statusBarsPadding())
-                    .padding(bottom = 102.dp)
+                    // Reserve the complete floating-nav + gesture area so the last
+                    // movie row can scroll fully above the navigation capsule.
+                    .padding(bottom = if (selectedTab == 0) 116.dp else 102.dp)
             ) {
                 // The search/header belongs to Home only; other tabs get their own page layouts.
                 if (selectedTab == 0) {
                     Row(
                         Modifier.fillMaxWidth().statusBarsPadding().zIndex(1f)
-                            .padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 0.dp),
+                            // Keep the search field in its own header row; the hero's
+                            // category tabs begin below it instead of drawing beneath it.
+                            .padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
@@ -410,7 +414,9 @@ fun MovieLabApp() {
                         searching -> Column {
                             SearchResults(movies, onSelect = { addHistory(it); selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
-                        else -> Column(Modifier.offset(y = (-73).dp)) {
+                        else -> Column(Modifier.fillMaxSize()) {
+                            // No negative offset: this prevents the search header and
+                            // category row from colliding with the featured artwork/cards.
                             HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { addHistory(it); selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                     }
@@ -602,7 +608,7 @@ private fun HomeFeed(
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 22.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
         // The category navigation is rendered over the hero artwork, not in a separate strip.
