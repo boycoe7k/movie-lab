@@ -146,9 +146,9 @@ private val Muted: Color get() = if (appDarkMode) Color(0xFF9B9DA5) else Color(0
 private val AppText: Color get() = if (appDarkMode) Color(0xFFF7F8FA) else Color(0xFF17191D)
 private val categories = listOf(
     "All", "Movies", "Live", "Trending", "TV", "Action", "Horror", "Anime",
-    "Cartoons", "K-Drama", "Comedy", "Thriller", "Romance", "Sci-Fi", "Documentary",
-    "C-Drama", "SA Drama", "Short Drama", "Classic Anime", "Black Shows", "Christmas Movies", "New Releases"
+    "Cartoons", "K-Drama", "Comedy", "Thriller", "Romance", "Sci-Fi", "Documentary", "More"
 )
+private val extraCategories = listOf("C-Drama", "SA Drama", "Short Drama", "Classic Anime", "Black Shows", "Christmas Movies", "New Releases")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -598,12 +598,46 @@ private fun HomeFeed(
     val series = filtered.filter { it.type.contains("series", true) || it.type.contains("tv", true) }
     val films = filtered.filterNot { it in series }
 
+    var showMoreCategories by remember { mutableStateOf(false) }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item { HeroCarousel(movies.take(8), category, onCategory, onSelect) }
+        item {
+            LazyRow(
+                Modifier.fillMaxWidth().padding(top = 5.dp),
+                contentPadding = PaddingValues(horizontal = 17.dp),
+                horizontalArrangement = Arrangement.spacedBy(23.dp)
+            ) {
+                items(categories) { item ->
+                    val active = item == category || (item == "More" && showMoreCategories)
+                    Text(
+                        item,
+                        color = if (active) Accent else AppText.copy(alpha = .78f),
+                        fontSize = 14.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.clickable {
+                            if (item == "More") showMoreCategories = !showMoreCategories
+                            else { showMoreCategories = false; onCategory(item) }
+                        }.padding(vertical = 9.dp)
+                    )
+                }
+            }
+            if (showMoreCategories) {
+                LazyRow(
+                    Modifier.fillMaxWidth().padding(top = 1.dp),
+                    contentPadding = PaddingValues(horizontal = 17.dp),
+                    horizontalArrangement = Arrangement.spacedBy(19.dp)
+                ) {
+                    items(extraCategories) { item ->
+                        Text(item, color = if (item == category) Accent else Muted,
+                            fontSize = 12.sp, modifier = Modifier.clickable { onCategory(item); showMoreCategories = false }.padding(vertical = 5.dp))
+                    }
+                }
+            }
+        }
+        item { HeroCarousel(movies.take(8), onSelect) }
         if (category == "All") {
             item { MovieSection("Trending Now", movies.take(14), onSelect, watchlist, onSave, landscape = true) }
             item { MovieSection("Popular Series", series.take(18), onSelect, watchlist, onSave) }
@@ -622,7 +656,15 @@ private fun HomeFeed(
                 "Global Hits" to listOf("family", "animation", "adventure"),
                 "Trending Short Drama" to listOf("short drama", "mini drama"),
                 "Must-watch Black Shows" to listOf("black", "african american"),
-                "Cartoons" to listOf("cartoon", "animation")
+                "Cartoons" to listOf("cartoon", "animation"),
+                "Comedy" to listOf("comedy"),
+                "Thriller" to listOf("thriller", "suspense"),
+                "Romance" to listOf("romance", "romantic"),
+                "Sci-Fi" to listOf("sci-fi", "science fiction", "science-fiction"),
+                "Documentaries" to listOf("documentary", "documentaries"),
+                "Anime Collection" to listOf("anime", "japanese animation"),
+                "Adventure" to listOf("adventure"),
+                "Family & Kids" to listOf("family", "kids")
             )
             shelves.forEach { (title, tokens) ->
                 val shelfItems = movies.filter { movie ->
@@ -648,8 +690,6 @@ private fun HomeFeed(
 @Composable
 private fun HeroCarousel(
     movies: List<Movie>,
-    category: String,
-    onCategory: (String) -> Unit,
     onSelect: (Movie) -> Unit
 ) {
     if (movies.isEmpty()) return
@@ -662,7 +702,7 @@ private fun HeroCarousel(
         }
     }
 
-    Box(Modifier.fillMaxWidth().height(430.dp)) {
+    Box(Modifier.fillMaxWidth().height(420.dp)) {
         AnimatedContent(
             targetState = current,
             transitionSpec = {
@@ -690,31 +730,14 @@ private fun HeroCarousel(
             }
         }
 
-        // One unified category strip sits over the artwork, like the supplied reference.
-        LazyRow(
-            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = 13.dp),
-            contentPadding = PaddingValues(horizontal = 15.dp),
-            horizontalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            items(categories) { item ->
-                val active = item == category
-                Text(
-                    item,
-                    color = if (active) Color.White else Color.White.copy(alpha = .76f),
-                    fontSize = 14.sp,
-                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
-                    modifier = Modifier.clickable { onCategory(item) }.padding(vertical = 7.dp)
-                )
-            }
-        }
-
         val activeMovie = movies[current]
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC090A0D))))
-                .padding(start = 18.dp, end = 18.dp, top = 36.dp, bottom = 12.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF208090D))))
+                .padding(start = 14.dp, end = 14.dp, top = 46.dp, bottom = 12.dp)
         ) {
-            Text(activeMovie.title, color = Color.White, fontSize = 22.sp,
+            Text("FEATURED", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            Text(activeMovie.title, color = Color.White, fontSize = 21.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 listOf(activeMovie.type, activeMovie.year.toString(), activeMovie.genres)
@@ -726,14 +749,14 @@ private fun HeroCarousel(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(movies) { movie ->
                     Row(
-                        Modifier.width(245.dp).height(88.dp).clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xAA25272C)).clickable { onSelect(movie) }
-                            .padding(7.dp),
+                        Modifier.width(235.dp).height(82.dp).clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xCC25272C)).border(1.dp, Color.White.copy(alpha = .08f), RoundedCornerShape(10.dp)).clickable { onSelect(movie) }
+                            .padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
                             model = movie.poster, contentDescription = movie.title,
-                            modifier = Modifier.width(62.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)),
+                            modifier = Modifier.width(54.dp).fillMaxHeight().clip(RoundedCornerShape(7.dp)),
                             contentScale = ContentScale.Crop
                         )
                         Spacer(Modifier.width(9.dp))
@@ -752,7 +775,7 @@ private fun HeroCarousel(
             }
         }
         Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 113.dp),
+            Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 107.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             movies.forEachIndexed { index, _ ->
