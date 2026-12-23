@@ -350,7 +350,7 @@ fun MovieLabApp() {
                 // The search/header belongs to Home only; other tabs get their own page layouts.
                 if (selectedTab == 0) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
