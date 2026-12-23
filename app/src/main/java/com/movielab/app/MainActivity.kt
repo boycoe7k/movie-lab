@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -344,13 +345,14 @@ fun MovieLabApp() {
         Box(Modifier.fillMaxSize().background(Bg)) {
             Column(
                 Modifier.fillMaxSize()
-                    .statusBarsPadding()
+                    .then(if (selectedTab == 0) Modifier else Modifier.statusBarsPadding())
                     .padding(bottom = 102.dp)
             ) {
                 // The search/header belongs to Home only; other tabs get their own page layouts.
                 if (selectedTab == 0) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 0.dp),
+                        Modifier.fillMaxWidth().statusBarsPadding().zIndex(1f)
+                            .padding(start = 16.dp, end = 16.dp, top = 7.dp, bottom = 0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
@@ -408,7 +410,7 @@ fun MovieLabApp() {
                         searching -> Column {
                             SearchResults(movies, onSelect = { addHistory(it); selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
-                        else -> Column {
+                        else -> Column(Modifier.offset(y = (-73).dp)) {
                             HomeFeed(movies, activeCategory, onCategory = { activeCategory = it }, onSelect = { addHistory(it); selected = it }, watchlist = watchlist, onSave = { toggleSaved(it) })
                         }
                     }
